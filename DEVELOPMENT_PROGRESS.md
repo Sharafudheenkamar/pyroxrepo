@@ -1,8 +1,9 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-1 complete (backend foundation live on
-PostgreSQL); Phase 2 (Flutter foundation) next.\
+**Repository status:** Phases 0-2 complete (backend foundation on
+PostgreSQL; Flutter foundation running on a physical Android device);
+Phase 3 (waste reporting) next.\
 **Last updated:** 2026-11-12\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -16,7 +17,7 @@ documentation.
 -   [x] Phase 0 workspace inspection and repository initialization by
     OpenCode.
 -   [x] Phase 1 Django backend foundation.
--   [ ] Phase 2 Flutter foundation.
+-   [x] Phase 2 Flutter foundation.
 -   [ ] Phase 3 waste reporting.
 -   [ ] Phase 4 YOLOv11 dataset/training/inference pipeline.
 -   [ ] Phase 5 OCR and hybrid decision engine.
@@ -51,9 +52,13 @@ and tests.
 
 ### Phase 2 -- Flutter foundation
 
-**Status:** NOT STARTED - \[ \] Flutter project. - \[ \]
-Theme/navigation/state management. - \[ \] API client. - \[ \]
-Authentication screens. - \[ \] Tests and static analysis.
+**Status:** DONE (2026-11-12) - \[x\] Flutter project
+(`flutter create --org com.pyrox`). - \[x\] Theme/navigation/state
+management (Material 3, Riverpod, go_router with auth redirects). -
+\[x\] Typed API client (dio, JWT refresh retry, secure storage). -
+\[x\] Authentication screens (splash/login/register/home wired to
+`/api/v1/auth/*` and `/me/`). - \[x\] Tests and static analysis (22
+widget/unit tests, `flutter analyze` clean, `dart format` clean).
 
 ### Phase 3 -- Waste reporting
 
@@ -225,6 +230,68 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     role-aware redirects, typed API client with JWT refresh, login /
     register screens wired to `/api/v1/auth/*`, then run
     `flutter analyze` and `flutter test` and record results here.
+
+### 2026-11-12 -- Phase 2: Flutter foundation
+
+-   **Phase:** 2 (Flutter foundation) -- DONE.
+-   **Files created/changed:** `mobile/pubspec.yaml`,
+    `mobile/analysis_options.yaml`, `mobile/.gitignore`,
+    `mobile/android/` (cleartext debug manifest), `mobile/lib/main.dart`,
+    `mobile/lib/app/{app,router,theme}.dart`,
+    `mobile/lib/core/config/app_config.dart`,
+    `mobile/lib/core/api/{api_client,api_exception}.dart`,
+    `mobile/lib/core/models/`,
+    `mobile/lib/core/storage/token_storage.dart`,
+    `mobile/lib/core/widgets/{state_views,app_widgets}.dart`,
+    `mobile/lib/features/auth/{repository,controller}.dart`,
+    `mobile/lib/features/auth/screens/{splash,login,register}.dart`,
+    `mobile/lib/features/home/home_screen.dart`,
+    `mobile/test/core/`, `mobile/test/features/`,
+    `mobile/test/helpers/fake_adapter.dart`,
+    `DEVELOPMENT_PROGRESS.md`, `CHANGELOG.md`.
+-   **Implementation summary:** `flutter create --org com.pyrox`
+    under `mobile/`; Material 3 theme; Riverpod providers; go_router
+    with auth-state redirects (splash -> login -> home); typed dio API
+    client with auth header, single-flight JWT refresh + request retry
+    (separate refresh dio), consistent `ApiException` mapping;
+    flutter_secure_storage token persistence with in-memory test
+    implementation; login/register screens wired to the real
+    `/api/v1/auth/*` endpoints; home screen renders live `/api/v1/me/`
+    data (name, email, role, privacy-consent state) with
+    loading/empty/error/retry state widgets.
+-   **Tests/commands executed (actual results):**
+    -   `flutter analyze` -> **"No issues found!" (ran in 23.5s),
+        exit 0**.
+    -   `flutter test` -> **"All tests passed!" 22 tests, exit 0**
+        (models, API exception mapping, api client refresh/retry,
+        auth flows end-to-end with fake adapter).
+    -   `dart format --set-exit-if-changed lib test` -> exit 0.
+    -   Live device smoke test on physical Samsung SM-A336E
+        (Android 16, API 36): `adb reverse tcp:8010 tcp:8010` +
+        `flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8010`;
+        app built/installed/launched; login screen rendered; UI-driven
+        sign-in with a real account returned Django log
+        `POST /api/v1/auth/login/ 200` + `GET /api/v1/me/ 200`; home
+        screen displayed the real profile ("Welcome, Device Smoke",
+        role Citizen).
+    -   Emulator smoke run (`Medium_Phone_API_36`) also built and
+        launched the app successfully, but the emulator's `screencap`
+        returned byte-identical black frames (host-GPU capture issue),
+        so visual verification was done on the physical device instead.
+-   **Blockers/assumptions:** Physical device used because the
+    emulator display capture is broken in this environment; the
+    device reaches the host via `adb reverse` (127.0.0.1:8010), and
+    production must use HTTPS (D-015 still applies). A Samsung
+    software-update dialog appeared during UI automation and was
+    dismissed (never installed).
+-   **Next actionable task:** Phase 3 -- waste reporting: `waste`
+    app with `WasteCategory`/`WasteReport`/`ReportImage`/
+    `BinRecommendationRule` models + migrations, private media storage
+    with MIME/size/decode validation, report CRUD APIs with ownership
+    checks, location consent flag + weight source provenance, Flutter
+    report form (camera/gallery, preview, consent, weight+unit,
+    submit) and list/detail screens; then run `python manage.py test`
+    and `flutter test` and record results here.
 
 ## Required update format for future sessions
 

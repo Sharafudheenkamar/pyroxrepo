@@ -49,13 +49,13 @@ unless executed.
 
 ## Phase 2 -- Flutter foundation
 
--   [ ] `flutter create` app under `mobile/`, Material 3 theme,
+-   [x] `flutter create` app under `mobile/`, Material 3 theme,
         Riverpod, go_router navigation with role-aware redirects.
--   [ ] Typed API client (dio or http + json_serializable) with
+-   [x] Typed API client (dio or http + json_serializable) with
         centralized error handling and JWT access/refresh storage.
--   [ ] Login/register screens wired to real auth endpoints.
--   [ ] Loading/empty/error/retry widgets; splash/onboarding.
--   [ ] `flutter analyze` (no issues) and `flutter test` pass.
+-   [x] Login/register screens wired to real auth endpoints.
+-   [x] Loading/empty/error/retry widgets; splash/onboarding.
+-   [x] `flutter analyze` (no issues) and `flutter test` pass.
 
 **Acceptance:** app runs, login against real backend works, analyze+test
 pass.

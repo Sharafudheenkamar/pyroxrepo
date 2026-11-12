@@ -18,9 +18,40 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-12\] Phase 2 -- Flutter foundation
+
+### Added
+
+-   Flutter app under `mobile/` (`flutter create --org com.pyrox`),
+    Material 3 theme, Riverpod state management, go_router navigation
+    with auth-state redirects (splash -> login -> home).
+-   Typed dio API client with centralized `ApiException` handling,
+    auth header injection, single-flight JWT refresh + request retry,
+    and flutter_secure-storage token persistence (in-memory test
+    double).
+-   Login and register screens wired to the real
+    `/api/v1/auth/register|login|refresh|logout` endpoints; home
+    screen renders live `/api/v1/me/` data with loading/empty/error/
+    retry state widgets.
+-   22 Flutter tests (models, exception mapping, API client
+    refresh/retry, end-to-end auth flows against a fake adapter).
+-   Debug `AndroidManifest.xml` cleartext allowance for
+    `10.0.2.2`/loopback dev API (D-015).
+
+### Verified
+
+-   `flutter analyze` -> No issues found (exit 0); `flutter test` ->
+    22/22 passed (exit 0); `dart format --set-exit-if-changed lib
+    test` -> exit 0.
+-   Physical-device smoke test (Samsung SM-A336E, API 36):
+    `adb reverse tcp:8010 tcp:8010` + `flutter run` with
+    `API_BASE_URL=http://127.0.0.1:8010`; UI-driven login returned
+    `POST /api/v1/auth/login/ 200` and `GET /api/v1/me/ 200`, and the
+    home screen showed the real profile.
+
 ### Not yet implemented
 
--   Flutter application (Phase 2 next).
+-   Waste reporting (Phase 3 next).
 -   Trained YOLOv11 model.
 -   Trained Random Forest model.
 -   Production datasets and integrations.

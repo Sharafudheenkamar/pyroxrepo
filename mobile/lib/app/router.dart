@@ -1,0 +1,52 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/auth/auth_controller.dart';
+import '../features/auth/login_screen.dart';
+import '../features/auth/register_screen.dart';
+import '../features/auth/splash_screen.dart';
+import '../features/home/home_screen.dart';
+
+/// Application router with auth guards.
+///
+/// Redirects are re-evaluated whenever [authControllerProvider]
+/// changes (the app listens and calls `router.refresh()`).
+final routerProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    initialLocation: '/splash',
+    debugLogDiagnostics: kDebugMode,
+    routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/register',
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+      GoRoute(path: '/', redirect: (context, state) => '/home'),
+    ],
+    redirect: (context, state) {
+      final auth = ref.read(authControllerProvider);
+      final location = state.matchedLocation;
+      final isAuthScreen = location == '/login' || location == '/register';
+
+      // Still restoring the session -> only splash is allowed.
+      if (!auth.initialized) {
+        return location == '/splash' ? null : '/splash';
+      }
+      // Signed out -> sign-in screens only.
+      if (!auth.isAuthenticated) {
+        return isAuthScreen ? null : '/login';
+      }
+      // Signed in -> never sit on the sign-in screens.
+      if (isAuthScreen || location == '/splash') {
+        return '/home';
+      }
+      return null;
+    },
+  );
+});
