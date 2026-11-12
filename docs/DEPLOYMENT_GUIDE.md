@@ -19,13 +19,72 @@ Allowed hosts and CORS origins. - Database connection. - Media
 storage. - Token settings. - Optional Redis/Celery. - Optional
 maps/routing credentials. - Optional notification credentials.
 
-## Local start
+## Local start (verified during Phase 1, 2026-11-12)
 
-Exact commands must be generated and tested by the implementation.
-Document: 1. Start PostgreSQL. 2. Create Python virtual environment. 3.
-Install backend requirements. 4. Apply migrations. 5. Create admin user.
-6. Run Django API. 7. Configure Flutter API base URL for
-emulator/device. 8. Run Flutter app. 9. Run backend and Flutter tests.
+Run from the repository root in PowerShell:
+
+1.  **Start the development PostgreSQL cluster** (no Docker needed):
+
+    ```powershell
+    .\infra\scripts\start-pg-dev.ps1      # cluster on 127.0.0.1:5440, db "pyrox"
+    ```
+
+    Alternative with Docker: `docker compose up -d db` and set
+    `POSTGRES_PORT=5432` in `.env`.
+
+2.  **Environment file:**
+
+    ```powershell
+    Copy-Item .env.example .env           # then edit values as needed
+    ```
+
+    The `.env` on this machine targets the dev cluster
+    (`POSTGRES_PORT=5440`, trust auth, localhost only).
+
+3.  **Backend virtualenv and dependencies:**
+
+    ```powershell
+    cd backend
+    python -m venv ..\.venv
+    ..\.venv\Scripts\Activate.ps1
+    pip install -r requirements\requirements.txt
+    ```
+
+4.  **Migrate and create an administrator:**
+
+    ```powershell
+    python manage.py migrate
+    python manage.py createsuperuser       # email + password
+    ```
+
+5.  **Run the API** (port 8010; port 8000 is occupied on this
+    machine, see `docs/DECISIONS.md` D-015):
+
+    ```powershell
+    python manage.py runserver 127.0.0.1:8010
+    ```
+
+    Verify: `GET http://127.0.0.1:8010/api/v1/system/health/` ->
+    `{"status": "ok"}` and `GET /api/v1/system/ready/` ->
+    `{"status": "ready", "database": "ok"}`.
+    API docs: `http://127.0.0.1:8010/api/v1/docs/`.
+
+6.  **Run backend tests:**
+
+    ```powershell
+    python manage.py test        # creates/drops a "test_pyrox" database
+    ```
+
+7.  **Flutter app** (Phase 2+): configure the API base URL
+    `http://10.0.2.2:8010` for the Android emulator, then
+    `flutter pub get`, `flutter analyze`, `flutter test`,
+    `flutter run`.
+
+8.  **Stop the dev database** when finished:
+
+    ```powershell
+    ..\infra\scripts\stop-pg-dev.ps1
+    ```
 
 ## Model assets
 

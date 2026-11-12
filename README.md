@@ -55,8 +55,12 @@ docs/      planning, architecture, API, ML, testing, deployment docs
     pip install -r requirements\requirements.txt
     python manage.py migrate
     python manage.py createsuperuser
-    python manage.py runserver      # http://127.0.0.1:8000/api/v1/
+    python manage.py runserver 127.0.0.1:8010   # http://127.0.0.1:8010/api/v1/
     ```
+
+    On this machine use `..\infra\scripts\start-pg-dev.ps1` first for
+    the local dev database (port 5440); see `docs/DECISIONS.md`
+    D-014/D-015 for why.
 
 4.  **Flutter app**
 

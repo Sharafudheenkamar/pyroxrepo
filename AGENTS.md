@@ -46,15 +46,16 @@ docs/        all planning documents, decisions, checklists
 
 ## 4. Commands (run from repo root)
 
-Backend (Windows PowerShell shown; activate `.venv` first):
+Backend:
 
 ```powershell
 cd backend
 python -m venv ..\.venv; ..\.venv\Scripts\Activate.ps1
 pip install -r requirements\requirements.txt
+..\infra\scripts\start-pg-dev.ps1   # dev PostgreSQL on 127.0.0.1:5440
 python manage.py migrate
 python manage.py test            # Django test runner
-python manage.py runserver
+python manage.py runserver 127.0.0.1:8010   # port 8000 taken on this machine
 ```
 
 Optional PostgreSQL via Docker Compose (requires Docker):

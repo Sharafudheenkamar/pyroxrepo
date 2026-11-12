@@ -1,8 +1,8 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phase 0 complete; Phase 1 (backend foundation)
-in progress.\
+**Repository status:** Phases 0-1 complete (backend foundation live on
+PostgreSQL); Phase 2 (Flutter foundation) next.\
 **Last updated:** 2026-11-12\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -15,7 +15,7 @@ documentation.
 -   [x] AI/ML data and validation constraints documented.
 -   [x] Phase 0 workspace inspection and repository initialization by
     OpenCode.
--   [ ] Phase 1 Django backend foundation.
+-   [x] Phase 1 Django backend foundation.
 -   [ ] Phase 2 Flutter foundation.
 -   [ ] Phase 3 waste reporting.
 -   [ ] Phase 4 YOLOv11 dataset/training/inference pipeline.
@@ -44,10 +44,10 @@ skeleton. - \[x\] Run initial checks and record actual outputs.
 
 ### Phase 1 -- Backend foundation
 
-**Status:** NOT STARTED - \[ \] Django project and settings. - \[ \]
-PostgreSQL configuration. - \[ \] DRF and API schema. - \[ \] User
-roles/authentication. - \[ \] Health endpoint. - \[ \] Migrations and
-tests.
+**Status:** DONE (2026-11-12) - \[x\] Django project and settings.
+- \[x\] PostgreSQL configuration. - \[x\] DRF and API schema. - \[x\]
+User roles/authentication. - \[x\] Health endpoint. - \[x\] Migrations
+and tests.
 
 ### Phase 2 -- Flutter foundation
 
@@ -169,6 +169,62 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     custom user + roles, JWT auth), migrations and tests; then run
     `python manage.py migrate` and `python manage.py test` and record
     outputs here.
+
+### 2026-11-12 -- Phase 1: backend foundation
+
+-   **Phase:** 1 (Backend foundation) -- DONE.
+-   **Files created/changed:** `backend/manage.py`,
+    `backend/config/{__init__,settings,urls,views,wsgi,asgi,api,pagination}.py`,
+    `backend/apps/accounts/{__init__,apps,models,serializers,views,urls,permissions,admin}.py`,
+    `backend/apps/accounts/migrations/0001_initial.py`,
+    `backend/requirements/requirements.txt`,
+    `backend/tests/{__init__,test_health,test_auth,test_permissions}.py`,
+    `infra/scripts/start-pg-dev.ps1`, `infra/scripts/stop-pg-dev.ps1`,
+    `.env` (local, git-ignored), `.gitignore`, `.env.example`,
+    `docs/DECISIONS.md` (D-013..D-015), `docs/DEPLOYMENT_GUIDE.md`,
+    `AGENTS.md`, `README.md`, `CHANGELOG.md`.
+-   **Implementation summary:** Django 5.2 project with env-driven
+    settings (django-environ), PostgreSQL by default +
+    `USE_SQLITE_FALLBACK` switch; DRF with JWT (simplejwt access +
+    refresh, logout blacklists refresh), custom email-based `User`
+    with 4 roles (self-registration always `citizen`, role is
+    read-only in serializers = mass-assignment protection), profile
+    GET/PATCH `/me/`, role permission classes, OpenAPI schema
+    (drf-spectacular) at `/api/v1/schema/` + Swagger UI at
+    `/api/v1/docs/`, liveness `/api/v1/system/health/` and readiness
+    `/api/v1/system/ready/` (real DB probe), consistent JSON error
+    shape `{code, message, details?}` including Django-level
+    404/405/500 handlers, page pagination, anon/user throttling
+    (disabled only under the test runner).
+-   **Database:** dedicated dev PostgreSQL 18 cluster in
+    `infra/pgdata` on 127.0.0.1:5440 (trust auth, localhost only,
+    git-ignored), started via WMI to dodge a Windows job-object issue
+    (D-014). `python manage.py migrate` applied all migrations to
+    database `pyrox` successfully.
+-   **Tests/commands executed (actual results):**
+    -   `python manage.py check` -> "System check identified no
+        issues (0 silenced)."
+    -   `python manage.py makemigrations accounts` ->
+        `0001_initial.py` created.
+    -   `python manage.py migrate` -> all migrations OK (PostgreSQL).
+    -   `python manage.py test` -> **Ran 29 tests, OK, exit code 0**
+        (health/readiness, register/login/refresh/logout blacklist,
+        RBAC classes, error shape, mass-assignment, privacy consent
+        timestamps, OpenAPI schema).
+    -   Live smoke test on `127.0.0.1:8010`: health `200 ok`,
+        ready `200 database=ok`, register `201 id=1 role=citizen`,
+        login `200` with access+refresh tokens (Django access log
+        confirms 200/200/201/200).
+-   **Blockers/assumptions:** Port 8000 is occupied by an unrelated
+    project (`php -S 127.0.0.1:8000`) -> PyroX dev server uses
+    **8010** (D-015). Docker unavailable (Compose not runnable
+    locally). PostgreSQL credentials unknown -> dev cluster with trust
+    auth on localhost only (D-014); production auth must differ.
+-   **Next actionable task:** Phase 2 -- `flutter create` the app
+    under `mobile/`, Material 3 theme, Riverpod, go_router with
+    role-aware redirects, typed API client with JWT refresh, login /
+    register screens wired to `/api/v1/auth/*`, then run
+    `flutter analyze` and `flutter test` and record results here.
 
 ## Required update format for future sessions
 

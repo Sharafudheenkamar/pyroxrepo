@@ -24,6 +24,9 @@ backend/media/*
 db.sqlite3
 *.sqlite3
 
+# Local development PostgreSQL cluster (see docs/DECISIONS.md D-014)
+infra/pgdata/
+
 # Node / tooling (if ever introduced)
 node_modules/
 

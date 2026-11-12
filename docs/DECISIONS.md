@@ -92,6 +92,39 @@ stack.
 -   Reason: MASTER_PROMPT allows Celery only when needed; keeps local
     setup straightforward.
 
+### D-013: Profile data model
+
+-   Decision: Store profile fields (`phone`, `privacy_consent`,
+    `privacy_consent_at`) directly on the `User` model instead of a
+    separate `UserProfile` table.
+-   Reason: One-to-one profile tables add joins without a second
+    consumer in scope; role lives on `User` for permission checks.
+-   Constraint: Revisit only if profile history or multiple profiles
+    per user becomes a requirement.
+
+### D-014: Dedicated development PostgreSQL cluster
+
+-   Decision: Run a project-local PostgreSQL 18 cluster from
+    `infra/pgdata` on port **5440** with `trust` authentication bound
+    to localhost only, instead of the machine's existing services
+    (ports 5432/5433 are occupied by other projects; Docker is not
+    installed).
+-   Tooling: `infra/scripts/start-pg-dev.ps1` / `stop-pg-dev.ps1`.
+    The start script spawns the postmaster via WMI
+    (`Win32_Process.Create`) because process trees launched from the
+    agent shell inherit a Windows job object that breaks backend
+    process creation (`0xC0000142`).
+-   Constraint: Local development only. Production must use a real
+    PostgreSQL with password/SSL authentication and a non-superuser
+    role. The cluster and its data directory are git-ignored.
+
+### D-015: Local API port
+
+-   Decision: PyroX dev server runs on **127.0.0.1:8010**.
+-   Reason: Port 8000 on this machine is already used by an unrelated
+    project (`php -S 127.0.0.1:8000`); binding both caused request
+    routing ambiguity on Windows.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.
