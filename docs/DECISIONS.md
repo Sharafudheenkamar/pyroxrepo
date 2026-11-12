@@ -1,0 +1,103 @@
+# PyroX Architecture Decision Log
+
+Record important decisions here. Do not silently change the selected
+stack.
+
+## Initial decisions
+
+### D-001: Backend framework
+
+-   Decision: Django + Django REST Framework.
+-   Reason: User-selected; mature ORM, authentication and API ecosystem.
+
+### D-002: Frontend
+
+-   Decision: Flutter, Android-first, portable to iOS.
+-   Reason: User-selected cross-platform UI framework.
+
+### D-003: Database
+
+-   Decision: PostgreSQL for production.
+-   Reason: Relational integrity and geographic extension options.
+
+### D-004: Recyclability model
+
+-   Decision: Random Forest.
+-   Reason: User-selected structured-data ML approach.
+-   Constraint: No model score until valid labelled training data is
+    available.
+
+### D-005: Visual/OCR hybrid
+
+-   Decision: YOLOv11 + EasyOCR + rule-based evidence reconciliation.
+-   Constraint: Bottle/object appearance alone does not establish
+    polymer type.
+
+### D-006: Admin experience
+
+-   Decision: Django Admin first. A separate web dashboard is not
+    assumed until scope is confirmed.
+-   Reason: The confirmed frontend is Flutter and a separate web
+    dashboard was not explicitly selected.
+
+### D-007: Model training data
+
+-   Decision: Investigate licensed public datasets and prepare a custom
+    annotation workflow.
+-   Constraint: Record source, licence and class mapping; do not claim
+    dataset suitability before inspection.
+
+### D-008: Repository structure
+
+-   Decision: Keep the MASTER_PROMPT §6 monorepo layout
+    (`backend/`, `mobile/`, `ml/`, `infra/`) with Django apps under
+    `backend/apps/` and a shared `config` settings package.
+-   Reason: Matches the mandated structure; app-per-domain keeps
+    boundaries aligned with `docs/SYSTEM_ARCHITECTURE.md` §3.
+
+### D-009: Local database strategy (Phase 0 environment finding)
+
+-   Finding: The dev machine has PostgreSQL 17 and 18 services running
+    locally, but `pg_hba.conf` uses `scram-sha-256` and the `postgres`
+    password is unknown; Docker is not installed, so
+    `docker compose up -d db` cannot run here.
+-   Decision: Configure the backend for PostgreSQL by default via
+    `POSTGRES_*` env vars, with an explicit `USE_SQLITE_FALLBACK=true`
+    switch for local bootstrap/tests when credentials are unavailable.
+    The fallback is documented per README and is never the production
+    configuration.
+-   Constraint: Do not guess or store anyone's real database
+    credentials in the repository.
+
+### D-010: State management and API client (Flutter)
+
+-   Decision: Riverpod for state management; a single typed API client
+    with centralized error handling and JWT refresh in
+    `mobile/lib/core/`.
+-   Reason: MASTER_PROMPT §2 requires one consistent choice.
+
+### D-011: Token strategy
+
+-   Decision: JWT (simplejwt) access + refresh tokens; logout
+    blacklists the refresh token.
+-   Reason: Maintained DRF-compatible package; fits
+    `/auth/refresh/` and `/auth/logout/` endpoints in
+    `docs/DATABASE_API_PLAN.md`.
+
+### D-012: Background tasks
+
+-   Decision: Classification runs synchronously in the request cycle
+    for Phases 3-7 with an explicit job state model, and moves to
+    Celery only when latency requires it (`USE_CELERY=false` default).
+-   Reason: MASTER_PROMPT allows Celery only when needed; keeps local
+    setup straightforward.
+
+## Pending decisions
+
+-   Hosting provider and production environment.
+-   Map/routing provider and API keys.
+-   Notification provider.
+-   Local bin colour rules and target region.
+-   EcoCredit formula and carbon accounting methodology.
+-   Dataset sources and final class taxonomy.
+-   Whether a separate web-based admin dashboard is required.

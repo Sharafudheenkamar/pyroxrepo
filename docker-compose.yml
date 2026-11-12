@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:17
+    container_name: pyrox-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pyrox}
+      POSTGRES_USER: ${POSTGRES_USER:-pyrox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pyrox_local_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pyrox_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pyrox} -d ${POSTGRES_DB:-pyrox}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: pyrox-redis
+    ports:
+      - "6379:6379"
+    profiles: ["tasks"]
+
+volumes:
+  pyrox_pgdata:

@@ -1,0 +1,72 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Django
+backend/staticfiles/
+backend/media/*
+!backend/media/.gitkeep
+db.sqlite3
+*.sqlite3
+
+# Node / tooling (if ever introduced)
+node_modules/
+
+# Flutter / Dart
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/pubspec.lock
+*.iml
+.idea/
+.vscode/
+
+# Android
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/debug/
+mobile/android/app/profile/
+mobile/android/app/release/
+
+# ML artifacts and datasets (never commit large binaries or weights)
+ml/datasets/*
+!ml/datasets/.gitkeep
+ml/artifacts/*
+!ml/artifacts/.gitkeep
+ml/reports/*
+!ml/reports/.gitkeep
+*.pt
+*.onnx
+*.joblib
+*.pkl
+*.h5
+*.tflite
+
+# Model caches
+.cache/
+runs/
+
+# Logs
+*.log
+logs/
+
+# OS
+Thumbs.db
+.DS_Store
