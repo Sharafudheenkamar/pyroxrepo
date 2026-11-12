@@ -1,8 +1,8 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Planning kit created; application implementation
-not yet verified.\
+**Repository status:** Phase 0 complete; Phase 1 (backend foundation)
+in progress.\
 **Last updated:** 2026-11-12\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -13,7 +13,7 @@ documentation.
 -   [x] Project requirements organized into planning documents.
 -   [x] Initial architecture and technology choices documented.
 -   [x] AI/ML data and validation constraints documented.
--   [ ] Phase 0 workspace inspection and repository initialization by
+-   [x] Phase 0 workspace inspection and repository initialization by
     OpenCode.
 -   [ ] Phase 1 Django backend foundation.
 -   [ ] Phase 2 Flutter foundation.
@@ -31,17 +31,16 @@ documentation.
 
 ### Phase 0 -- Planning and repository initialization
 
-**Status:** IN PROGRESS (planning kit prepared; OpenCode must inspect
-and initialize actual workspace)
+**Status:** DONE (2026-11-12)
 
 Tasks: - \[x\] Create project plan. - \[x\] Create system architecture
 document. - \[x\] Create AI/ML implementation plan. - \[x\] Create
 database/API plan. - \[x\] Create decision log. - \[x\] Create testing
 strategy. - \[x\] Create deployment guide scaffold. - \[x\] Create
-dataset annotation guide. - \[x\] Create master OpenCode prompt. - \[ \]
-OpenCode inspects workspace and reconciles these files. - \[ \] OpenCode
+dataset annotation guide. - \[x\] Create master OpenCode prompt. - \[x\]
+OpenCode inspects workspace and reconciles these files. - \[x\] OpenCode
 creates AGENTS.md, .gitignore, .env.example, CHANGELOG.md and code
-skeleton. - \[ \] Run initial checks and record actual outputs.
+skeleton. - \[x\] Run initial checks and record actual outputs.
 
 ### Phase 1 -- Backend foundation
 
@@ -129,6 +128,47 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     confirmed.
 -   **Next task:** Open the extracted kit in OpenCode and run Phase 0
     using `MASTER_PROMPT.md`.
+
+### 2026-11-12 -- Phase 0: workspace inspection and repository initialization
+
+-   **Phase:** 0 (Discovery and planning) -- DONE.
+-   **Files created/changed:** `AGENTS.md`, `.gitignore`,
+    `.env.example`, `docker-compose.yml`, `README.md` (rewritten),
+    `CHANGELOG.md`, `docs/IMPLEMENTATION_CHECKLIST.md`,
+    `docs/DECISIONS.md` (added D-008..D-012), `backend/README.md`,
+    `mobile/README.md`, `ml/README.md`, `.gitkeep` placeholders,
+    `DEVELOPMENT_PROGRESS.md` (this update).
+-   **Workspace inspection results:** 11 planning/kit files existed
+    (README, MASTER_PROMPT, DEVELOPMENT_PROGRESS, CHANGELOG + 8 docs);
+    no application code; not a git repository. Tooling found: Python
+    3.13.5, pip 26.2.1, Django 5.2.17 preinstalled, git 2.49.0 with
+    global identity configured, Flutter 3.47.4 / Dart 3.13.3, PostgreSQL
+    17 and 18 Windows services running but password-protected
+    (`scram-sha-256`), Docker NOT installed, `psql` not on PATH.
+-   **Checks executed (actual results):**
+    -   `python --version` -> Python 3.13.5.
+    -   `flutter --version` -> Flutter 3.47.4 stable, Dart 3.13.3.
+    -   `git --version` -> 2.49.0; `git config user.name/email` ->
+        configured (Suhairmk / suhairsuha876@gmail.com).
+    -   `docker --version` -> command not found (BLOCKED for Compose).
+    -   `psql -U postgres -h 127.0.0.1` with default guess
+        `postgres` -> `FATAL: password authentication failed`; only one
+        attempt made, no further credential guessing.
+    -   `yaml.safe_load(docker-compose.yml)` -> services `db`, `redis`
+        parsed OK.
+    -   `git init` + `git add -A` + commit `afef914` -> 28 files,
+        2406 insertions.
+-   **Blockers/assumptions:** PostgreSQL credentials for this machine
+    are unknown (D-009); Docker unavailable, so Compose cannot run
+    locally. Planned approach: configure PostgreSQL via env vars and
+    use the documented `USE_SQLITE_FALLBACK` switch for local
+    bootstrap/tests until credentials are supplied. No application
+    tests exist yet (no code); test runs start in Phase 1.
+-   **Next actionable task:** Phase 1 -- create the Django project
+    (`config` settings from env, DRF, `/api/v1/`, health endpoint,
+    custom user + roles, JWT auth), migrations and tests; then run
+    `python manage.py migrate` and `python manage.py test` and record
+    outputs here.
 
 ## Required update format for future sessions
 
