@@ -1,11 +1,11 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-4 complete (backend foundation on
+**Repository status:** Phases 0-5 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
-Android device; YOLOv11 dataset/training/evaluation pipeline + backend
-inference adapter with honest unavailable states); Phase 5 (OCR +
-hybrid decision engine) next.\
+Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
+unavailable states and a persisted classification API); Phase 6
+(Random Forest recyclability) next.\
 **Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -23,6 +23,9 @@ documentation.
 -   [x] Phase 3 waste reporting.
 -   [x] Phase 4 YOLOv11 dataset/training/inference pipeline (real
     checkpoint training BLOCKED on dataset -- pipeline refuses honestly).
+-   [x] Phase 5 OCR and hybrid decision engine (persisted job ->
+    evidence -> decision API; real OCR inference BLOCKED on dependency
+    install -- never faked).
 -   [ ] Phase 5 OCR and hybrid decision engine.
 -   [ ] Phase 6 Random Forest recyclability pipeline.
 -   [ ] Phase 7 history, corrections and dashboard.
@@ -101,9 +104,20 @@ exists yet** (obtain/annotate per guide, then install
 
 ### Phase 5 -- OCR and hybrid
 
-**Status:** NOT STARTED - \[ \] EasyOCR integration. - \[ \] Resin-code
-normalization. - \[ \] Rule engine. - \[ \] Confidence/unknown policy. -
-\[ \] Conflict/manual review flow.
+**Status:** DONE (2026-11-13) - \[x\] EasyOCR adapter with lazy import
+and injectable reader (`backend/ai/ocr_adapter.py`) + Pillow
+preprocessing with recorded steps (`backend/ai/preprocess.py`). -
+\[x\] Resin-code normalization preserving raw text/confidence
+(`backend/ai/resin_codes.py`). - \[x\] `HybridDecisionService` with
+§5.5 fields and evidence states (`backend/ai/decision.py`). -
+\[x\] Provisional threshold + rules/model versions per result;
+heuristic scores labelled "heuristic score (uncalibrated)". - \[x\]
+Conflict -> manual review; OCR absence never negative evidence. -
+\[x\] API: `POST/GET /api/v1/classifications/` (+ controlled image
+endpoint) persisting raw evidence + decision. - \[x] Tests: 61 new
+(147 backend total); live smoke 201/200/404/401 verified. - \[ \] Real
+easyocr/YOLO inference -- **BLOCKED: ML dependencies not installed**
+(`ml/requirements.txt` documents source/licence/size).
 
 ### Phase 6 -- Random Forest
 
@@ -477,6 +491,84 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
 -   **Next task:** Phase 5 -- OCR and hybrid decision engine (EasyOCR
     adapter + preprocessing, resin-code normalization, rule engine,
     confidence/unknown policy, conflict review, API integration).
+
+### 2026-11-13 -- Phase 5: OCR and hybrid decision engine
+
+-   **Phase:** 5 (OCR + hybrid decision engine) -- DONE (pipeline +
+    persisted API shipped; real easyocr/YOLO inference BLOCKED on
+    dependency install -- never faked).
+-   **Files created/changed:** `backend/ai/preprocess.py`,
+    `backend/ai/ocr_adapter.py`, `backend/ai/resin_codes.py`,
+    `backend/ai/decision.py`, `backend/ai/__init__.py` (exports),
+    `backend/apps/classification/` (`models.py`, `services.py`,
+    `serializers.py`, `views.py`, `urls.py`, `admin.py`, `apps.py`,
+    `migrations/0001_initial.py`), `backend/config/settings.py`
+    (`INSTALLED_APPS`, `OCR_LANGUAGES`,
+    `CLASSIFICATION_UNKNOWN_THRESHOLD`,
+    `CLASSIFICATION_THRESHOLD_VERSION`,
+    `CLASSIFICATION_RULES_VERSION`), `backend/config/urls.py`,
+    `backend/tests/test_decision_engine.py`,
+    `backend/tests/test_ocr_adapter.py`,
+    `backend/tests/test_classification_api.py`,
+    `ml/requirements.txt` (easyocr documented), docs
+    (`IMPLEMENTATION_CHECKLIST`, `CHANGELOG`,
+    `DEVELOPMENT_PROGRESS`).
+-   **Implementation summary:** Pillow-only preprocessing pipeline
+    (crop -> mode -> resize -> contrast -> denoise) recording applied
+    steps and mapping region coords back to source pixels;
+    `EasyOcrAdapter` with lazy import (`not_configured` + explicit
+    "OCR absence never blocks classification" detail), injectable
+    `reader_factory`, per-detection region reads, confidence floor and
+    `OcrObservation`/`OcrResult` evidence types; `resin_codes.py`
+    normalizes raw OCR text to PET/HDPE/PVC/LDPE/PP/PS/OTHER (word
+    names, separated P.P, `7 OTHER`; bare digits rejected; raw text
+    untouched; alias + digit-disagreement notes); `HybridDecisionService`
+    returns the MASTER §5.5 fields with evidence states
+    (consistent/conflicting/incomplete/no_detection/manual_review),
+    declared-vs-OCR and non-plastic-vs-resin conflict rules, manual
+    confirmation provenance (`human_confirmed`), provisional threshold
+    gating (`0.55`/`provisional-v1`, settings-driven), `rules-v1` +
+    `model_version` recorded, `classification_confidence` always null
+    without calibration and `heuristic_score` labelled "heuristic score
+    (uncalibrated)"; `classification` app persists every run as
+    `ClassificationJob` (private-storage image, raw evidence arrays,
+    full decision payload, query columns, reproducibility metadata)
+    behind `POST/GET /api/v1/classifications/` +
+    `GET /api/v1/classifications/{id}/image/` with IDOR protection and
+    orphan-binary cleanup on pipeline failure.
+-   **Tests/commands executed (actual results):**
+    -   `python manage.py test` -> **147 tests OK, exit 0** (86
+        existing + 61 new: decision-engine rules incl.
+        consistent/conflicting/no-detection/OCR-only/unknown/manual,
+        resin normalization cases, preprocessing geometry, OCR adapter
+        status/mapping/error paths, API contract + permissions +
+        persistence + cleanup).
+    -   `python manage.py migrate` -> `classification.0001_initial...
+        OK`; `manage.py check` clean.
+    -   Live smoke on 127.0.0.1:8010 (single listener): login `200`
+        -> **`POST /api/v1/classifications/ 201`** persisting an
+        honest result (`yolo_status=not_configured`,
+        `ocr_status=not_configured`, `evidence_status=incomplete`,
+        `unknown_reason=models_unavailable(yolo=not_configured)`,
+        `classification_confidence=null`, threshold
+        `0.55`/`provisional-v1`, provenance all `none`/`rule_derived`);
+        `GET {id}/ 200` returns the identical persisted decision;
+        `GET {id}/image/ 200 image/png` (498 bytes round-trip);
+        freshly registered second user -> **404** on detail and image;
+        anonymous -> **401** `authentication_failed`.
+    -   `py_compile` clean on all 18 new/changed Python files.
+-   **Blockers/assumptions:** Real easyocr/YOLO inference **BLOCKED,
+    not PASS** -- `easyocr`/`ultralytics`/`torch` not installed
+    (source/licence/size documented in `ml/requirements.txt`; installed
+    only when about to run); PyroX YOLO weights still require a real
+    annotated dataset (Phase 4). No fabricated OCR/detection output is
+    produced anywhere -- unavailable models yield explicit statuses.
+    Docker/emulator blockers unchanged (D-014 dev cluster, physical
+    device `RZCT402G2WT`).
+-   **Next task:** Phase 6 -- Random Forest recyclability (feature
+    schema, annotation CSV template, validation, training/evaluation
+    pipeline with explicit `not_trained`/`insufficient_data` states,
+    provisional rule assessment clearly labelled).
 
 ## Required update format for future sessions
 

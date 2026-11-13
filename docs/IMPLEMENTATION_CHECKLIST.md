@@ -105,22 +105,44 @@ runs recorded; real training BLOCKED on dataset acquisition.
 
 ## Phase 5 -- OCR and hybrid decision engine
 
--   [ ] EasyOCR adapter + preprocessing (crop, resize, contrast,
-        denoise).
--   [ ] Resin-code normalization (PET/PETE, HDPE, PVC, LDPE, PP, PS,
-        1-7) preserving raw text/confidence.
--   [ ] `HybridDecisionService` returning the structured fields from
-        MASTER_PROMPT §5.5 with evidence states.
--   [ ] Provisional configurable threshold; threshold+model version
-        recorded per result. **[H]** heuristic scores labelled as such.
--   [ ] Conflict -> manual review flow; OCR absence never treated as
-        negative evidence.
--   [ ] API integration for job -> evidence -> decision.
--   [ ] Tests: consistent/conflicting/no-detection/OCR-only/unknown
-        cases with mocked adapters.
+-   [x] EasyOCR adapter + preprocessing (crop, resize, contrast,
+        denoise) -- `backend/ai/ocr_adapter.py` (lazy import,
+        `not_configured` without easyocr, injectable reader, crop refs
+        mapped to source pixels) + `backend/ai/preprocess.py`
+        (Pillow-only pipeline recording the steps applied).
+-   [x] Resin-code normalization (PET/PETE, HDPE, PVC, LDPE, PP, PS,
+        1-7) preserving raw text/confidence -- `backend/ai/
+        resin_codes.py` (whole-token + word matches, separated P.P,
+        `7 OTHER`, bare digits rejected, alias/disagreement notes).
+-   [x] `HybridDecisionService` returning the structured fields from
+        MASTER_PROMPT §5.5 with evidence states -- `backend/ai/
+        decision.py` (consistent/conflicting/incomplete/no_detection/
+        manual_review; `classification_confidence` stays null without
+        calibration).
+-   [x] Provisional configurable threshold; threshold+model version
+        recorded per result. **[H]** heuristic scores labelled as such
+        (`provisional-v1` settings-driven, `heuristic score
+        (uncalibrated)` label, raw confidences kept separate).
+-   [x] Conflict -> manual review flow; OCR absence never treated as
+        negative evidence (declared-vs-OCR and visual-vs-resin
+        conflicts -> review; visual-only detail states OCR absence is
+        not evidence).
+-   [x] API integration for job -> evidence -> decision --
+        `POST/GET /api/v1/classifications/` (+ access-controlled
+        image endpoint) persisting `ClassificationJob` with raw
+        evidence arrays and the full decision payload.
+-   [x] Tests: consistent/conflicting/no-detection/OCR-only/unknown
+        cases with mocked adapters (61 new tests in
+        `test_decision_engine.py`, `test_ocr_adapter.py`,
+        `test_classification_api.py`).
 
-**Acceptance:** rule engine unit tests pass; API returns real persisted
-evidence.
+**Acceptance:** rule engine unit tests pass; API returns real
+persisted evidence -- **MET**: 147 backend tests OK; live smoke: POST
+`201` with honest `not_configured` statuses, GET detail returns the
+same persisted decision, image bytes round-trip `200`, other user
+`404`, anonymous `401`. Real EasyOCR/YOLO inference remains
+**BLOCKED** on installing `ml/requirements.txt` + a trained dataset
+(recorded honestly, never faked).
 
 ## Phase 6 -- Random Forest recyclability
 

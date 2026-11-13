@@ -6,7 +6,19 @@ sklearn directly. Unavailable models report explicit statuses
 (``not_configured`` / ``not_trained`` / ``insufficient_data``) instead
 of fabricated output (MASTER_PROMPT safety rules).
 """
+from .decision import HybridDecision, HybridDecisionService
+from .ocr_adapter import EasyOcrAdapter, OcrObservation, OcrResult
 from .types import Detection, DetectionResult, ModelStatus
 from .yolo_adapter import YoloDetector
 
-__all__ = ["Detection", "DetectionResult", "ModelStatus", "YoloDetector"]
+__all__ = [
+    "Detection",
+    "DetectionResult",
+    "EasyOcrAdapter",
+    "HybridDecision",
+    "HybridDecisionService",
+    "ModelStatus",
+    "OcrObservation",
+    "OcrResult",
+    "YoloDetector",
+]

@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     # PyroX apps
     "apps.accounts",
     "apps.waste",
+    "apps.classification",
 ]
 
 MIDDLEWARE = [
@@ -130,6 +131,24 @@ MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 # synthetic prediction (MASTER_PROMPT safety rules).
 YOLO_WEIGHTS_PATH = env("YOLO_WEIGHTS_PATH", default="")
 YOLO_CONFIDENCE_THRESHOLD = env.float("YOLO_CONFIDENCE_THRESHOLD", default=0.25)
+
+# OCR evidence source (Phase 5). EasyOCR is optional: absent -> adapter
+# status "not_configured" and classification proceeds without OCR.
+OCR_LANGUAGES = env.list("OCR_LANGUAGES", default=["en"])
+
+# Provisional unknown threshold (MASTER section 5.6): a documented
+# starting point for early testing ONLY -- not scientifically validated.
+# Select a production threshold from validation metrics + error costs
+# and bump CLASSIFICATION_THRESHOLD_VERSION when the value changes.
+CLASSIFICATION_UNKNOWN_THRESHOLD = env.float(
+    "CLASSIFICATION_UNKNOWN_THRESHOLD", default=0.55
+)
+CLASSIFICATION_THRESHOLD_VERSION = env(
+    "CLASSIFICATION_THRESHOLD_VERSION", default="provisional-v1"
+)
+CLASSIFICATION_RULES_VERSION = env(
+    "CLASSIFICATION_RULES_VERSION", default="rules-v1"
+)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

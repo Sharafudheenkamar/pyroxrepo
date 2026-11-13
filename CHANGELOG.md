@@ -18,6 +18,72 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-13\] Phase 5 -- OCR and hybrid decision engine
+
+### Added
+
+-   `backend/ai/preprocess.py`: Pillow-only OCR preprocessing (clamped
+    crop, min/max resize, autocontrast, median denoise) that records
+    which steps ran and maps region coordinates back to source pixels
+    (provenance).
+-   `backend/ai/ocr_adapter.py`: EasyOCR adapter -- lazy import
+    (`not_configured` + explicit "OCR absence never blocks
+    classification" message when missing), injectable `reader_factory`,
+    per-detection region reads, confidence floor, crop references in
+    source-image pixels, `OcrObservation`/`OcrResult` typed evidence
+    with `to_dict()`.
+-   `backend/ai/resin_codes.py`: resin-code normalization from raw OCR
+    text -- whole-token letter codes + legible word names
+    (POLYPROPYLENE ...), separated `P.P`/`P-P`, `7 OTHER`; bare digits
+    1-7 rejected as too weak; raw text never modified; alias and
+    digit-vs-letter disagreements recorded as notes; user-declared
+    resin normalization.
+-   `backend/ai/decision.py`: `HybridDecisionService` implementing the
+    MASTER §5.5 structured fields with evidence states
+    (`consistent`/`conflicting`/`incomplete`/`no_detection`/
+    `manual_review`), manual-confirmation provenance, declared-vs-OCR
+    and visual-vs-resin conflict rules, provisional threshold gating
+    (`provisional-v1`, settings `CLASSIFICATION_UNKNOWN_THRESHOLD`),
+    `rules-v1` + model versions recorded per result,
+    `classification_confidence: null` (never without calibration) and
+    an explicitly labelled `heuristic score (uncalibrated)` separate
+    from raw confidences.
+-   `backend/apps/classification/`: `ClassificationJob` model storing
+    raw evidence (`yolo_detections`, `ocr_observations`,
+    `ocr_preprocessing`) + full decision payload + query columns;
+    `run_classification` service (validate -> private store -> detect ->
+    OCR -> decide -> persist, orphan cleanup on failure); endpoints
+    `POST/GET /api/v1/classifications/`, `GET /api/v1/classifications/
+    {id}/` and access-controlled `GET /api/v1/classifications/{id}/
+    image/` with IDOR protection (citizens own-only, staff all, 404 on
+    invisible detail); admin registration is read-only (Phase 7 adds
+    correction events).
+-   Settings: `OCR_LANGUAGES`, `CLASSIFICATION_UNKNOWN_THRESHOLD`,
+    `CLASSIFICATION_THRESHOLD_VERSION`, `CLASSIFICATION_RULES_VERSION`;
+    `ml/requirements.txt` documents EasyOCR (Apache-2.0, ~2 MB + ~80 MB
+    first-use model download).
+
+### Verified
+
+-   `python manage.py test` -> **147 tests OK (exit 0)** (86 existing
+    + 61 new across `test_decision_engine.py` / `test_ocr_adapter.py`
+    / `test_classification_api.py`).
+-   Live API smoke on 127.0.0.1:8010: login `200` -> `POST
+    /api/v1/classifications/ **201**` persisting an honest result
+    (`yolo_status=not_configured`, `ocr_status=not_configured`,
+    `evidence_status=incomplete`,
+    `unknown_reason=models_unavailable(yolo=not_configured)`,
+    `classification_confidence=null`, threshold `0.55`/
+    `provisional-v1`); `GET {id}/ **200**` returns the identical
+    persisted decision; `GET {id}/image/ **200 image/png**`
+    (498-byte round-trip); freshly registered second user -> **404**
+    on detail and image; anonymous -> **401**.
+-   Real OCR/detector inference: **BLOCKED (not PASS)** -- easyocr +
+    ultralytics/torch not installed yet (`ml/requirements.txt`
+    documents source/licence/size; install only when about to run),
+    and PyroX YOLO weights require a real annotated dataset (Phase 4).
+    No synthetic model output is ever produced.
+
 ## \[2026-11-13\] Phase 4 -- YOLOv11 dataset and training pipeline
 
 ### Added

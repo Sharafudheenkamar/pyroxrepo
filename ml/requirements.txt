@@ -26,6 +26,14 @@ ultralytics
 torch
 torchvision
 
+# --- EasyOCR (Phase 5) ------------------------------------------------
+# source : PyPI "easyocr" (https://github.com/JaidedAI/EasyOCR)
+# licence: Apache-2.0
+# size   : ~2 MB wheel; needs torch (above) + downloads ~80 MB of
+#          detection/recognition models on FIRST use into the user
+#          cache (not into the repo)
+easyocr
+
 # --- Numerics ---------------------------------------------------------
 # source : PyPI ; licence: BSD-3-Clause ; size: ~15 MB
 # Used directly by ml/scripts (seeding) and transitively by ultralytics.
