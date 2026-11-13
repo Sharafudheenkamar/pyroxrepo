@@ -201,6 +201,35 @@ stack.
     `baseline-naive-v1` / `rule_derived` ("NOT an ML model") and TFT
     remains `not_trained` until a reviewed dataset exists.
 
+### D-020: Deployment ships as Docker config + gunicorn, verified-by-drill backup/restore
+
+-   Decision: Production serving uses **gunicorn** (pinned 27.0.1)
+    behind a reverse proxy, packaged in `backend/Dockerfile`
+    (python:3.13-slim, migrations on start) and a root
+    `docker-compose.yml` `web` service that injects settings through
+    the SAME env names `config/settings.py` reads (`POSTGRES_*`,
+    `DJANGO_*`) and refuses to start without `DJANGO_SECRET_KEY`;
+    database backup/restore is documented with **pg_dump/pg_restore
+    custom-format commands that were actually drilled against the dev
+    cluster** (dump -> restore into a scratch database -> count
+    verification -> drop), and monitoring is defined around the
+    existing `/system/health/` + `/system/ready/` endpoints with
+    console-only logs.
+-   Reason: MASTER_PROMPT Phase 11 requires deployment, backup and
+    monitoring instructions with commands "tested where environment
+    allows". Docker is not installed on this machine, so the config
+    is written to the stack's documented conventions and recorded as
+    BLOCKED-verify -- never as PASS -- while the backup path, which
+    CAN run here, was run end to end. `runserver` is explicitly
+    dev-only; a production WSGI server was missing from requirements
+    and had to be added rather than silently using the dev server.
+-   Constraint: Before any real deployment, run the Docker build on a
+    Docker-capable machine, complete the production checklist in
+    `docs/DEPLOYMENT_GUIDE.md` (TLS, DEBUG=false, restricted hosts/
+    CORS, private media), and re-run the backup/restore drill against
+    the production database. Rate limits use the local cache backend;
+    multi-host deployments must point throttling at Redis first.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.

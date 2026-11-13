@@ -18,6 +18,111 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-14\] Phase 11 -- Hardening and deployment
+
+### Added
+
+-   `backend/tests/test_e2e_flows.py` -- end-to-end API journey tests:
+    citizen reporting (register with a spoofed `role` -> login ->
+    report with real image upload -> history -> **honest classification
+    status with empty detections when the model is not ready**),
+    collection lifecycle (create consented request -> detail -> cancel
+    -> events timeline), plant recommendation (admin creates plant +
+    explicit accept/reject materials + provenance snapshot -> citizen
+    gets `rules-filter-ranker-v1` results with reason codes,
+    `faiss: used=false` and excluded plants), EcoCredit flow (rule ->
+    admin approve -> rule-derived posting -> citizen balance `10.0000`
+    and ledger with `provenance: rule_derived`), forecast + carbon
+    (manager baseline forecast over the real series -> admin approves
+    methodology -> citizen estimate **20 kg x 1.2 = 24.0000 kg CO2e**
+    with factor/source), and anonymous denial over 14 GET + 6 POST
+    endpoints (all **401**).
+-   `backend/tests/test_security.py` -- security regression guards:
+    `IdorTests` (cross-user report/collection detail -> **404**, no
+    foreign ids in lists, credit ledger/account always scoped to the
+    requester), `MassAssignmentTests` (register ignores
+    `role`/`is_superuser`/`is_staff` -> created as citizen;
+    `PATCH /me/` cannot change role), `UploadAbuseTests` (oversized
+    valid PNG and non-image payload both -> **400
+    `validation_error`**), `HostHeaderTests` (DEBUG=False: unknown
+    host -> **400**, configured host -> 200), `RateLimitTests` (anon
+    2/min on the real `LoginView` -> third login **429** with
+    `code: throttled`; throttle cache cleared around the test since
+    the test runner deliberately clears DRF's default throttle
+    classes).
+-   `docs/HARDENING.md` -- the full security/performance/operations
+    review, with each finding mapped to its regression test, the
+    performance-index table, the deployment posture and an honest
+    "known limitations" list (local-cache throttling needs Redis for
+    global limits; no WAF; no dependency scanning; Docker unverified).
+-   Performance indexes (migrations `waste/0003`,
+    `predictions/0003`, `credits/0002`): `WasteReport(-created_at)`
+    (list + analytics date-range scans), `Forecast(-generated_at)`
+    (list ordering), `EcoCreditTransaction(account, -created_at)`
+    (ledger: filter by account, newest first). Existing indexes
+    verified on classification jobs, collection status, user email and
+    FK columns.
+-   `backend/Dockerfile` -- python:3.13-slim image, requirements
+    install, migrations then **gunicorn** (added
+    `gunicorn==27.0.1` to `backend/requirements/requirements.txt`;
+    `runserver` is dev-only).
+-   `docker-compose.yml` -- new `web` service (build context repo
+    root, dockerfile `backend/Dockerfile`; env names verified against
+    `config/settings.py` -- `POSTGRES_*`, `DJANGO_*`; refuses to start
+    without `DJANGO_SECRET_KEY`; `depends_on` db with healthcheck;
+    `MEDIA_ROOT=/app/media` for the container path). `.env.example`
+    documents `THROTTLE_ANON_RATE`/`THROTTLE_USER_RATE`.
+-   `docs/DEPLOYMENT_GUIDE.md` extensions: **Docker deployment**
+    section (with verification status BLOCKED -- no Docker on the dev
+    machine), **Backup and restore** section with a drill actually run
+    against the dev cluster, and **Monitoring and logging** (health/
+    readiness probes, console-only logs with the no-secrets guarantee,
+    what to alert on, provenance columns for incident review,
+    env-tunable rate limits).
+-   `manage.py seed_demo` (`apps/accounts/management/commands/`) --
+    idempotent honest demo dataset: 4 demo users, 3 waste reports, 1
+    collection request (user-entered estimate), 1 plant with explicit
+    material decisions + provenance capacity snapshot, approved credit
+    rule + one rule-derived posting (unique `idempotency_key`), a
+    baseline forecast over the REAL report series (or honest
+    `insufficient_data`), and an approved demo-labelled carbon
+    methodology (one-active invariant preserved). **Creates no
+    synthetic classification/prediction/fuel rows** -- model statuses
+    stay honestly `not_trained`.
+-   `docs/DEMO_GUIDE.md` -- seed instructions, API tour
+    (including deliberately showing role spoofing being ignored and
+    honest model statuses), physical-device walkthrough, honesty
+    talking points and reset/cleanup steps.
+
+### Verified
+
+-   `python manage.py test` -> **396 tests OK (exit 0)** (380 existing
+    + 16 new end-to-end/security tests); `manage.py check` -> no
+    issues; `migrate` OK (3 new index migrations applied).
+-   `python -m unittest discover -s ml/tests` -> **72 tests OK**;
+    `flutter analyze` -> **No issues found**; `flutter test` ->
+    **53 tests OK**.
+-   **Backup/restore drill (run, exit 0 each step):** `pg_dump -Fc`
+    (146,068 bytes) -> `createdb pyrox_restore_test` -> `pg_restore`
+    -> row counts matched the source (7 users, 1 waste report, 1
+    credit transaction, 2 forecasts) -> `dropdb`; the live database
+    was not modified.
+-   **Seed idempotency:** `seed_demo` run 3 times -- run 1 created
+    (users=4, reports=3, plants=1, rules=1, methodologies=1), runs
+    2-3 all zeros; verified citizen balance exactly `12.5000` with
+    exactly 1 ledger row (no double-credit).
+-   **Live check** on 127.0.0.1:8010 with seeded data: health ok,
+    demo login ok, `GET /credits/account/` -> `12.5000`,
+    `GET /predictions/` -> `fuel_yield: not_trained` (provenance
+    null), `waste_reports_per_day: baseline_available`
+    (`rule_derived`), `carbon_savings: configured` (demo source
+    shown), 3 plants served.
+-   **BLOCKED (not PASS):** Docker image build/run -- Docker not
+    installed on this machine (config written, following documented
+    conventions, but never claimed as tested). Physical-device smoke
+    -- `adb devices` lists no attached device this session; no
+    emulator substitution.
+
 ## \[2026-11-14\] Phase 10 -- Fuel, EcoCredits and forecasting
 
 ### Added

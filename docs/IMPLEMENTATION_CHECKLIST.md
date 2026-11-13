@@ -528,17 +528,86 @@ tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 11 -- Hardening and deployment
 
--   [ ] End-to-end API tests for critical flows.
--   [ ] Security review: IDOR, mass assignment, upload abuse, rate
-        limiting, CORS/hosts, secret handling, log hygiene.
--   [ ] Performance review of hot endpoints + indexes.
--   [ ] Docker/deployment configuration; backup/restore instructions.
--   [ ] Monitoring/logging notes; demo script with real data seed.
--   [ ] Full test suite green; `DEVELOPMENT_PROGRESS.md` and
-        `CHANGELOG.md` finalized.
+-   [x] End-to-end API tests for critical flows --
+        `backend/tests/test_e2e_flows.py` (6 journeys): citizen
+        reporting (register role forced -> login -> report upload ->
+        history -> **honest classification status, empty detections
+        when not ready**), collection lifecycle (create consented ->
+        detail -> cancel -> events timeline), plant recommendation
+        (admin plant + explicit materials + snapshot -> citizen
+        recommend with reason codes + `faiss used=false` + excluded
+        plants), EcoCredit rule -> approve -> server-computed amount ->
+        citizen balance/ledger with provenance, forecast (baseline over
+        real series) + carbon methodology approval -> sourced estimate
+        **20 kg x 1.2 = 24.0000**, anonymous denial over 14 GET + 6
+        POST endpoints.
+-   [x] Security review: IDOR, mass assignment, upload abuse, rate
+        limiting, CORS/hosts, secret handling, log hygiene --
+        `docs/HARDENING.md` (full findings write-up) +
+        `backend/tests/test_security.py` (10 regression guards):
+        `IdorTests` (cross-user report/collection **404**, no leaked
+        ids in lists, credit ledger/account scoped to requester),
+        `MassAssignmentTests` (register ignores `role`/`is_superuser`,
+        `PATCH /me/` cannot change role), `UploadAbuseTests` (oversized
+        PNG and non-image both **400 `validation_error`**, size gate
+        before decode), `HostHeaderTests` (DEBUG=False: bad host
+        **400**, configured host 200), `RateLimitTests` (2/min anon
+        throttle -> third login **429 `code: throttled`**, cache
+        cleared around the test).
+-   [x] Performance review of hot endpoints + indexes -- 3 new
+        composite/descending indexes in migrations `waste/0003`
+        (`-created_at` list + analytics date scans),
+        `predictions/0003` (`-generated_at` forecast list),
+        `credits/0002` (`account, -created_at` ledger); existing
+        indexes on classification jobs, collection status, user email
+        and FKs verified; no N+1 found (list views `select_related`);
+        scaling beyond this deliberately deferred until real traffic
+        (documented in `docs/HARDENING.md` section 8).
+-   [x] Docker/deployment configuration; backup/restore instructions --
+        `backend/Dockerfile` (python:3.13-slim, gunicorn **27.0.1**
+        added to requirements -- runserver is dev-only) +
+        `docker-compose.yml` `web` service (env names verified against
+        `config/settings.py`: `POSTGRES_*`, `DJANGO_*`; refuses to
+        start without `DJANGO_SECRET_KEY`; `depends_on` db healthy) +
+        `.env.example` throttle vars; `docs/DEPLOYMENT_GUIDE.md`
+        gained Docker, backup/restore and monitoring sections.
+        **Backup/restore drill actually run (2026-11-14):** `pg_dump
+        -Fc` exit 0 (146,068 B) -> `createdb pyrox_restore_test` ->
+        `pg_restore` exit 0 -> row counts matched source (7 users, 1
+        report, 1 credit tx, 2 forecasts) -> `dropdb` exit 0; live DB
+        untouched. **Docker build/run BLOCKED (no Docker on this
+        machine)** -- config written, verification recorded as BLOCKED
+        not PASS.
+-   [x] Monitoring/logging notes; demo script with real data seed --
+        `docs/DEPLOYMENT_GUIDE.md` "Monitoring and logging" (health/
+        readiness endpoints for probes, console-only logs, what to
+        alert on, provenance columns for incident review, env-tunable
+        throttle rates) + `manage.py seed_demo` (idempotent: 4 demo
+        users, 3 reports, 1 request, 1 plant with materials/snapshot,
+        approved rule + rule-derived 12.5000 posting, baseline
+        forecast, approved demo carbon methodology; **creates no
+        synthetic predictions**; run 3x proving idempotency -- run 3
+        all zeros, balance exactly `12.5000`, tx_count 1) +
+        `docs/DEMO_GUIDE.md` (seed, API tour, physical-device tour,
+        honesty talking points, reset).
+-   [x] Full test suite green; `DEVELOPMENT_PROGRESS.md` and
+        `CHANGELOG.md` finalized -- **396 backend tests OK** (380
+        existing + 16 new), `manage.py check` OK, `migrate` OK (added
+        3 index migrations), **72 ML OK**, `flutter analyze` clean +
+        **53 Flutter tests OK**; live check on 127.0.0.1:8010 with
+        seeded data: health ok, demo login, account `12.5000`,
+        predictions honest (`fuel not_trained` /
+        `baseline_available` / carbon `configured`), 3 plants served.
 
 **Acceptance:** all critical tests pass, security checklist documented,
-deployment guide complete and commands tested where environment allows.
+deployment guide complete and commands tested where environment allows
+-- **MET**: 16 new tests (396 total) green; security review written
+with a per-finding regression test; deployment guide extended with a
+**run** backup/restore drill and monitoring notes; seed command and
+demo guide verified against the live server. Physical-device smoke:
+**BLOCKED** (no adb device attached this session -- no emulator
+substitution); Docker build: **BLOCKED** (Docker absent), both
+recorded as BLOCKED, never PASS.
 
 ## Dependency order
 

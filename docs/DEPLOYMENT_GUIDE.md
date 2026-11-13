@@ -86,6 +86,112 @@ Run from the repository root in PowerShell:
     ..\infra\scripts\stop-pg-dev.ps1
     ```
 
+## Docker deployment (Phase 11 configuration)
+
+The repository root `docker-compose.yml` defines three services:
+
+-   `db` -- PostgreSQL 17 with a persistent volume (`pyrox_pgdata`).
+-   `redis` -- optional (profile `tasks`), for background workers.
+-   `web` -- the backend image built from `backend/Dockerfile`
+    (Python 3.13 slim, `pip install -r requirements`, migrations on
+    start, served by **gunicorn** -- never `runserver` in production).
+
+```powershell
+Copy-Item .env.example .env        # set DJANGO_SECRET_KEY at minimum
+docker compose up -d db web
+docker compose ps                  # db healthy, web running
+curl http://127.0.0.1:8000/api/v1/system/health/
+```
+
+Environment for `web` is injected by compose (database host `db`,
+`POSTGRES_*` names as read by `backend/config/settings.py`).
+**Verification status: BLOCKED** -- Docker is not installed on the
+development machine, so `docker build` / `docker compose up` was not
+run; the configuration follows the stack conventions but is not
+claimed as tested.
+
+Production hardening beyond compose:
+
+-   Put a reverse proxy (nginx/Caddy) in front for TLS; set
+    `DJANGO_DEBUG=false`, an explicit `DJANGO_ALLOWED_HOSTS` and
+    `DJANGO_CSRF_TRUSTED_ORIGINS`.
+-   Serve media from the proxy or object storage, not gunicorn.
+-   Run migrations as a separate one-off job for zero-downtime
+    deploys (`docker compose run --rm web python manage.py migrate`).
+
+## Backup and restore (drill run and verified 2026-11-14)
+
+The dev cluster (`infra/scripts/start-pg-dev.ps1`, port **5440**,
+trust auth, local only) is backed up with PostgreSQL 18's `pg_dump`
+(`C:\Program Files\PostgreSQL\18\bin\`).
+
+**Backup (custom format, compressed):**
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" `
+    -h 127.0.0.1 -p 5440 -U postgres -Fc `
+    -f "$env:TEMP\pyrox_backup_$(Get-Date -Format yyyyMMdd).dump" pyrox
+```
+
+**Restore into a scratch database (drill, does not touch live data):**
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\createdb.exe" -h 127.0.0.1 -p 5440 -U postgres pyrox_restore_test
+& "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" `
+    -h 127.0.0.1 -p 5440 -U postgres -d pyrox_restore_test `
+    "$env:TEMP\pyrox_backup_20261114.dump"
+# verify row counts, then:
+& "C:\Program Files\PostgreSQL\18\bin\dropdb.exe" -h 127.0.0.1 -p 5440 -U postgres pyrox_restore_test
+```
+
+**Restore over the live database (disaster recovery):**
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" `
+    -h 127.0.0.1 -p 5440 -U postgres --clean --if-exists -d pyrox `
+    "$env:TEMP\pyrox_backup_20261114.dump"
+```
+
+For Docker deployments use the containerized tools instead:
+`docker compose exec db pg_dump -U pyrox -Fc -f /tmp/pyrox.dump` and
+`docker compose exec -T db pg_restore -U pyrox -d pyrox --clean --if-exists < /tmp/pyrox.dump`.
+
+Schedule: take a backup before every deploy/migration and on a daily
+cadence; keep dumps outside the repository (`.gitignore` already
+excludes data directories). **A restore drill is part of the
+production checklist -- an untested backup is not a backup.**
+
+**Drill result (2026-11-14, dev cluster port 5440):** `pg_dump -Fc`
+exit 0 (146,068-byte dump) -> `createdb pyrox_restore_test` ->
+`pg_restore` exit 0 -> row counts matched the source (7 users, 1
+waste report, 1 credit transaction, 2 forecasts) -> `dropdb` exit 0.
+The live database was not modified.
+
+## Monitoring and logging (Phase 11)
+
+-   **Health endpoints:** `GET /api/v1/system/health/` (liveness,
+    `{"status": "ok"}`) and `GET /api/v1/system/ready/` (readiness,
+    checks the database). Point container/orchestrator probes at
+    `/ready/` so a DB outage takes the instance out of rotation.
+-   **Log pipeline:** Django `LOGGING` writes to the console handler
+    only (`DJANGO_LOG_LEVEL`, default `INFO`) -- `docker logs` or the
+    host journald picks it up; no files to rotate inside the image.
+    Logs contain request paths, status codes and levels only:
+    passwords, tokens, authorization headers and request bodies are
+    never logged (see `config/settings.py` LOGGING and the security
+    review in `docs/HARDENING.md`).
+-   **What to alert on:** repeated `5xx` responses (server_error
+    code), `429` spikes (throttling engaged = abuse or a runaway
+    client), `/ready/` failures (database down), migration failures
+    at deploy time, and disk usage on the PostgreSQL volume.
+-   **Audit trail:** classification corrections, route overrides,
+    credit postings and carbon methodology approvals carry their own
+    provenance columns (`approved_by`, `posted_by`, `actor`) -- use
+    them for incident review rather than trusting log lines.
+-   **Rate limits:** `THROTTLE_ANON_RATE` / `THROTTLE_USER_RATE`
+    (requests/minute) are env-tunable; raise them deliberately, not
+    silently.
+
 ## Model assets
 
 -   Keep large weights outside Git unless project policy explicitly

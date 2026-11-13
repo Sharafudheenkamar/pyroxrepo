@@ -162,6 +162,11 @@ class WasteReport(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            # List pages and analytics date-range scans order/filter
+            # on created_at (Phase 11 performance review).
+            models.Index(fields=["-created_at"]),
+        ]
 
     def __str__(self) -> str:
         return f"Report #{self.pk} ({self.status})"

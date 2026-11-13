@@ -228,6 +228,12 @@ class EcoCreditTransaction(models.Model):
     class Meta:
         ordering = ["-created_at", "-id"]
         verbose_name_plural = "eco credit transactions"
+        indexes = [
+            # The ledger query is account -> newest first; the FK gets
+            # its own index, this composite covers the sort (Phase 11
+            # performance review).
+            models.Index(fields=["account", "-created_at"]),
+        ]
 
     def save(self, *args, **kwargs) -> None:
         if self.pk is not None:

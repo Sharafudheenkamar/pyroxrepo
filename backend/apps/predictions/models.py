@@ -89,6 +89,11 @@ class Forecast(models.Model):
 
     class Meta:
         ordering = ["-generated_at", "-id"]
+        indexes = [
+            # Forecast list pages order by -generated_at (Phase 11
+            # performance review).
+            models.Index(fields=["-generated_at"]),
+        ]
 
     def clean(self) -> None:
         if self.status == ForecastStatus.INSUFFICIENT_DATA and self.values:

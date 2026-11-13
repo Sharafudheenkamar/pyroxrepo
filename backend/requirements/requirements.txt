@@ -9,3 +9,5 @@ psycopg[binary]==3.3.8
 django-cors-headers==4.9.0
 Pillow==13.0.0
 scikit-learn==1.9.1
+# Production WSGI server (Phase 11 deployment config).
+gunicorn==27.0.1

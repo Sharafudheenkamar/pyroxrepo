@@ -1,7 +1,7 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-10 complete (backend foundation on
+**Repository status:** Phases 0-11 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
 unavailable states and a persisted classification API; Random Forest
@@ -18,7 +18,12 @@ XGBoost fuel status gating with no rule fallback, an admin-approved
 versioned EcoCredit formula with an immutable idempotent ledger,
 baseline forecasts over real persisted series with TFT honestly
 `not_trained`, and carbon estimates refused without an approved
-methodology); Phase 11 (hardening and deployment) next.\
+methodology; Phase 11 closes with end-to-end + security regression
+tests, a written hardening review, performance indexes, Docker/
+deployment config, a verified backup/restore drill, monitoring notes
+and an idempotent honest demo seed + guide). Physical-device smoke and
+Docker build remain BLOCKED (no device attached / no Docker) --
+recorded as BLOCKED, never PASS.\
 **Last updated:** 2026-11-14\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -68,7 +73,12 @@ documentation.
     estimates refused without an approved methodology carrying
     baseline/factor/source/geography; physical-device smoke deferred --
     device off USB).
--   [ ] Phase 11 hardening and deployment.
+-   [x] Phase 11 hardening and deployment (16 end-to-end + security
+    regression tests -> 396 backend green, `docs/HARDENING.md` review,
+    3 performance index migrations, Dockerfile + compose `web` service
+    (build BLOCKED -- no Docker), verified backup/restore drill,
+    monitoring notes, idempotent `seed_demo` + `docs/DEMO_GUIDE.md`;
+    physical-device smoke BLOCKED -- no device attached).
 
 ## Phase details
 
@@ -307,9 +317,36 @@ physical-device smoke deferred (device off USB).
 
 ### Phase 11 -- Release
 
-**Status:** NOT STARTED - \[ \] End-to-end tests. - \[ \] Security
-review. - \[ \] Performance review. - \[ \] Deployment configuration. -
-\[ \] Backup/restore guide. - \[ \] Demo guide.
+**Status:** DONE (2026-11-14) - \[x\] End-to-end tests
+(`backend/tests/test_e2e_flows.py` -- 6 journeys: reporting with
+honest classification status, collection lifecycle with events,
+plant recommendation with reason codes + `faiss used=false`, credit
+rule->approve->posting->ledger, forecast + carbon sourced estimate
+24.0000, anonymous 401 denial over 20 endpoints). - \[x\] Security
+review (`docs/HARDENING.md` + `tests/test_security.py` -- 10 guards:
+IDOR 404 cross-user + ledger scoping, mass assignment ignored at
+register/PATCH, upload size+sniff rejection, DEBUG=False host
+handling, 429 throttle with `code: throttled`; log hygiene and secret
+handling documented). - \[x\] Performance review (3 new index
+migrations: `waste/0003` `-created_at`, `predictions/0003`
+`-generated_at`, `credits/0002` `account,-created_at`; no N+1 found;
+further scaling deferred until real traffic -- no capacity claims
+without measurements). - \[x\] Deployment configuration
+(`backend/Dockerfile` with gunicorn 27.0.1 added to requirements,
+`docker-compose.yml` `web` service with env names verified against
+settings, `.env.example` throttle vars; **build/run BLOCKED -- Docker
+absent**, config written not claimed tested). - \[x\] Backup/restore
+guide (`docs/DEPLOYMENT_GUIDE.md` -- **drill actually run**: pg_dump
+146,068 B exit 0 -> restore into `pyrox_restore_test` -> counts
+matched 7/1/1/2 -> dropdb; live DB untouched). - \[x\] Demo guide
+(`manage.py seed_demo` idempotent across 3 runs -- balance exactly
+`12.5000`, tx_count 1, run 3 all zeros; **no synthetic predictions
+created**; `docs/DEMO_GUIDE.md` with API + device tours and honesty
+talking points) + monitoring/logging section (health/readiness
+probes, console logs, alert list). 16 new backend tests -> **396
+green**, 72 ML, 53 Flutter, analyze clean; live check with seeded
+data passed; physical-device smoke **BLOCKED** (no adb device), Docker
+**BLOCKED** -- both never marked PASS.
 
 ## Session log
 
@@ -1137,6 +1174,87 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
 -   **Next task:** Phase 11 -- hardening and deployment (end-to-end
     tests, security review, performance review, deployment
     configuration, backup/restore guide, demo guide).
+
+### 2026-11-14 -- Phase 11: Hardening and deployment
+
+-   **Phase:** 11 (end-to-end + security regression tests, written
+    hardening review, performance indexes, Docker/deployment config,
+    verified backup/restore drill, monitoring notes, idempotent demo
+    seed + guide) -- DONE (physical-device smoke BLOCKED: no adb
+    device attached; Docker build BLOCKED: no Docker -- neither
+    marked PASS).
+-   **Files created/changed:** backend: new `tests/test_e2e_flows.py`
+    (6 journey tests) + `tests/test_security.py` (10 guards); new
+    `Dockerfile` (python:3.13-slim + gunicorn entrypoint);
+    `requirements/requirements.txt` (+`gunicorn==27.0.1`); new
+    `apps/accounts/management/commands/seed_demo.py` (+`__init__.py`
+    files); index migrations `waste/0003`, `predictions/0003`,
+    `credits/0002` from Meta index additions in `apps/waste/models.py`,
+    `apps/predictions/models.py`, `apps/credits/models.py`. Root:
+    `docker-compose.yml` (+`web` service). Docs: new
+    `docs/HARDENING.md` + `docs/DEMO_GUIDE.md`;
+    `docs/DEPLOYMENT_GUIDE.md` (Docker / backup-restore / monitoring
+    sections); `.env.example` (throttle vars);
+    `docs/IMPLEMENTATION_CHECKLIST.md` Phase 11 -> \[x\]; `CHANGELOG.md`
+    Phase 11 entry; this file.
+-   **Tests:** `python manage.py test --noinput` -> **396 tests OK
+    (exit 0)** (380 existing + 16 new: E2E journeys -- register role
+    spoof ignored -> login -> report upload -> honest classification
+    status with empty detections; collection create -> cancel ->
+    events timeline; admin plant+materials+snapshot -> citizen
+    recommend with reason codes + excluded plants; credit rule ->
+    approve -> server-computed amount -> citizen balance/ledger;
+    manager forecast `baseline-naive-v1` + admin methodology ->
+    citizen estimate 20x1.2=**24.0000** with factor/source; anonymous
+    401 over 14 GET + 6 POST. Security -- cross-user report/collection
+    **404** + no foreign ids in lists + credit ledger scoped;
+    register ignores `role`/`is_superuser`; `PATCH /me/` role
+    unchanged; oversized PNG + non-image both **400
+    `validation_error`**; DEBUG=False bad host **400** / good host
+    200; anon 2/min -> third login **429 `throttled`**). `check` ->
+    no issues; `migrate` OK (3 index migrations). ML `unittest
+    discover` -> **72 OK**. `flutter analyze` -> No issues found;
+    `flutter test` -> **53 OK**.
+-   **Commands actually run (non-test):** backup/restore drill --
+    `pg_dump -Fc` exit 0 (146,068 B) -> `createdb
+    pyrox_restore_test` -> `pg_restore` exit 0 -> counts matched
+    (7 users / 1 report / 1 credit tx / 2 forecasts) -> `dropdb`
+    exit 0, live DB untouched. `manage.py seed_demo` 3x -- run 1
+    created (4 users, 3 reports, 1 plant, 1 rule, 1 methodology),
+    runs 2-3 all zeros; citizen balance exactly `12.5000`,
+    `tx_count=1` (idempotent, no double credit). Live server check
+    (127.0.0.1:8010): health ok, demo login, account `12.5000`,
+    `/predictions/` honest (`fuel not_trained` provenance null,
+    `baseline_available` rule_derived, carbon `configured` with demo
+    source), 3 plants served.
+-   **Blockers/assumptions:** Docker build/run **BLOCKED, not PASS**
+    -- Docker not installed; `backend/Dockerfile` + compose `web`
+    service written to documented conventions (env names verified
+    against `config/settings.py`) but never claimed tested.
+    Physical-device smoke **BLOCKED, not PASS** -- `adb devices`
+    lists no attached device (adb found at
+    `%LOCALAPPDATA%\Android\Sdk\platform-tools`); no emulator
+    substitution. Learned this phase: (1) `override_settings(
+    REST_FRAMEWORK=...)` cannot re-enable DRF throttling in tests --
+    `APIView.throttle_classes` is bound at class-definition time and
+    the test runner clears it, so the test patches `LoginView.
+    throttle_classes` directly with a tiny-rate `AnonRateThrottle`;
+    (2) the anonymous-denied list must not include `/auth/register/`
+    (it is intentionally `AllowAny` -- public by design); the real
+    analytics paths are `/analytics/summary/` and
+    `/analytics/trends/`; (3) compose env names must mirror what
+    settings reads (`POSTGRES_*`, not `DB_*`), and in-container
+    `REPO_ROOT` resolves to `/` so `MEDIA_ROOT` must be an absolute
+    `/app/media` path; (4) a seed counter that is never incremented
+    would print `0 = already present` for something just created --
+    capture the `get_or_create`/`post_transaction` created flags so
+    the command's output stays truthful.
+-   **Next task:** Project complete (Phases 0-11). Remaining BLOCKED
+    items to re-check when the environment allows: physical-device
+    smoke (re-plug `RZCT402G2WT`, re-run `adb reverse tcp:8010
+    tcp:8010`), Docker build/run, and real model training once
+    labelled datasets exist (YOLO/RF/XGB/TFT keep honest
+    `not_trained`/`not_configured` until then).
 
 ## Required update format for future sessions
 
