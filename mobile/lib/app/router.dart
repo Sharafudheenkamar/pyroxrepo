@@ -11,6 +11,7 @@ import '../features/collection/request_detail_screen.dart';
 import '../features/collection/request_form_screen.dart';
 import '../features/collection/route_detail_screen.dart';
 import '../features/collection/route_list_screen.dart';
+import '../features/credits/credits_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/plants/plant_detail_screen.dart';
@@ -112,6 +113,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => PlantFormScreen(
           plantId: int.parse(state.pathParameters['id']!),
         ),
+      ),
+      // EcoCredits (Phase 10): balance, ledger, explicit formulas.
+      GoRoute(
+        path: '/credits',
+        builder: (context, state) => const CreditsScreen(),
       ),
       GoRoute(path: '/', redirect: (context, state) => '/home'),
     ],

@@ -156,6 +156,13 @@ class _ProfileView extends StatelessWidget {
                 icon: const Icon(Icons.factory_outlined),
                 label: const Text('Plants'),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('creditsEntry'),
+                onPressed: () => context.push('/credits'),
+                icon: const Icon(Icons.eco_outlined),
+                label: const Text('EcoCredits'),
+              ),
               const SizedBox(height: 24),
               Card(
                 child: Padding(

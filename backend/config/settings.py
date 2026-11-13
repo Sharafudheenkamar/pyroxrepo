@@ -45,6 +45,8 @@ INSTALLED_APPS = [
     "apps.analytics",
     "apps.collection",
     "apps.plants",
+    "apps.credits",
+    "apps.predictions",
 ]
 
 MIDDLEWARE = [
@@ -163,6 +165,25 @@ RF_ARTIFACT_DIR = env(
 )
 RF_MIN_TRAINING_ROWS = env.int("RF_MIN_TRAINING_ROWS", default=50)
 RF_RULES_VERSION = env("RF_RULES_VERSION", default="rf-rules-v1")
+
+# XGBoost fuel prediction artifacts (Phase 10). Same honesty rules as
+# the RF adapter: no artifact -> "not_trained", artifact trained on
+# fewer than XGB_MIN_TRAINING_ROWS labelled rows -> "insufficient_data"
+# and never served. Units and data requirements are recorded with the
+# artifact metadata and echoed by the prediction endpoint.
+XGB_ARTIFACT_DIR = env(
+    "XGB_ARTIFACT_DIR", default=str(REPO_ROOT / "ml" / "artifacts" / "xgb_fuel")
+)
+XGB_MIN_TRAINING_ROWS = env.int("XGB_MIN_TRAINING_ROWS", default=100)
+
+# Forecasting (Phase 10). A series shorter than FORECAST_MIN_DAYS
+# daily observations is honestly reported insufficient -- the baseline
+# forecast (labelled baseline-naive-v1) runs only when the series
+# qualifies; TFT stays "not_trained" until a reviewed dataset exists.
+FORECAST_MIN_DAYS = env.int("FORECAST_MIN_DAYS", default=14)
+FORECAST_BASELINE_VERSION = env(
+    "FORECAST_BASELINE_VERSION", default="baseline-naive-v1"
+)
 
 # Collection clustering + route baseline (Phase 8). Every value below
 # is an ASSUMPTION recorded per route/clustering run -- changing one

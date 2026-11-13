@@ -424,20 +424,107 @@ re-run `adb reverse tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 10 -- Fuel, EcoCredits and forecasting
 
--   [ ] EcoCredit rule (versioned, admin-approved formula) + account +
-        idempotent ledger transactions with tests.
--   [ ] XGBoost fuel pipeline gated on labelled historical data; honest
-        `insufficient_data` otherwise.
--   [ ] Forecast: assess series sufficiency; baseline forecast when
+-   [x] EcoCredit rule (versioned, admin-approved formula) + account +
+        idempotent ledger transactions with tests -- `apps/credits/`
+        (migrations `0001_initial` + applied): `EcoCreditRule`
+        (name+version unique; **only executable formula
+        `factor_x_quantity_v1` = `credits = factor * quantity_kg`**;
+        starts `is_active=False`, admin `approve/` stamps
+        `approved_by`/`approved_at` and supersedes other versions of
+        the same name; `save()` runs `full_clean()` so factor<=0 and
+        unsupported formulas raise), `EcoCreditAccount` (one per user,
+        balance derived from the ledger), `EcoCreditTransaction`
+        (**immutable** -- `save()`/`delete()` raise; unique
+        `idempotency_key`; signed amounts with per-type sign rules;
+        `balance_after` audit column; provenance `rule_derived` vs
+        `manual_admin`; negative-balance refusal `negative_balance`).
+        Endpoints: `GET /credits/account/` (own, lazily created),
+        `GET /credits/transactions/` (own ledger), `GET/POST
+        /credits/rules/` (POST admin only, next version served),
+        `POST /credits/rules/{id}/approve/` (admin),
+        `POST /credits/transactions/create/` (admin; `rule_id` +
+        `quantity_kg` -> amount computed SERVER-SIDE -- a client
+        `amount` is ignored -- or explicit `amount` manual posting;
+        retry with the same key returns the original row 200).
+-   [x] XGBoost fuel pipeline gated on labelled historical data; honest
+        `insufficient_data` otherwise -- `ai/xgb_adapter.py`
+        `XGBFuelAdapter`: status-only gate `ready`/`not_trained`/
+        `insufficient_data` (artifact rows < `XGB_MIN_TRAINING_ROWS`
+        =100)/`not_configured`; **no rule fallback for fuel** (a
+        rule-derived fuel number would need its own reviewed formula,
+        so `predict()` returns `value: None` with status until a
+        trained model exists); units/assumptions/data requirements
+        served with every status.
+-   [x] Forecast: assess series sufficiency; baseline forecast when
         insufficient; TFT only when data supports it; Forecast records
-        store methodology/version.
--   [ ] Carbon savings methodology documented (baseline, emission
-        factors, source/version) before any number is displayed.
--   [ ] **[H]** every estimate labelled measured / rule-derived /
-        model-predicted.
+        store methodology/version -- `ai/forecasting.py`
+        (`assess_series` counts observations/gaps vs
+        `FORECAST_MIN_DAYS`=14; `baseline_forecast` last-value naive
+        `baseline-naive-v1`, labelled `provenance=rule_derived` with
+        assumptions "NOT an ML model"; refuses with `values=[]` when
+        insufficient; `tft_status()` always `not_trained`) +
+        `apps/predictions/` `Forecast` model (stores methodology,
+        methodology_version, provenance, full series assessment, TFT
+        status; `clean()` forbids values on `insufficient_data` rows
+        and requires them on `baseline` rows). Series comes from REAL
+        persisted `WasteReport` counts (`daily_report_series`
+        zero-fills calendar days -- missing days are real zeros).
+        Endpoints: `GET /predictions/` (readiness, any
+        authenticated), `GET /system/model-status/` (yolo/rf/xgb/tft
+        real adapter states), `GET/POST /predictions/forecasts/`
+        (POST = administrator|plant_manager; `unsupported_target`
+        400).
+-   [x] Carbon savings methodology documented (baseline, emission
+        factors, source/version) before any number is displayed --
+        `CarbonMethodology` model requires baseline, boundaries,
+        emission factor (>=0), `factor_source`, geography; starts
+        inactive; admin `approve/` activates (exactly one active at a
+        time); `POST /carbon/estimates/` computes
+        `kg_co2e = weight_kg * factor` ONLY against the active
+        methodology and otherwise refuses with
+        `methodology_not_configured` -- the full provenance chain
+        (baseline, factor, source, geography, approver) is returned
+        with the number.
+-   [x] **[H]** every estimate labelled measured / rule-derived /
+        model-predicted -- rule-derived ledger postings serve
+        `provenance: rule_derived`, manual admin postings
+        `manual_admin`; forecast values are `rule_derived` with the
+        `baseline-naive-v1` label and a "NOT an ML model" assumption;
+        carbon estimates `rule_derived` + full methodology; fuel
+        predictions only ever `model_predicted` when a trained model
+        is genuinely ready, otherwise no value and no provenance.
+        Flutter `/credits` screen renders served balance, ledger rows
+        with provenance labels and the explicit formula -- nothing is
+        computed client-side.
 
 **Acceptance:** credit ledger tests pass; prediction endpoints return
-documented status, never invented numbers.
+documented status, never invented numbers -- **MET**: 51 new tests in
+`backend/tests/test_credits.py` (26) + `tests/test_predictions.py`
+(25) -- **380 backend tests OK**; 72 ML OK; `flutter analyze` clean +
+**53 Flutter tests OK** (49 existing + 4 new credit flows: served
+balance/ledger provenance/formula, honest empty state, error + Retry
+recovery, home entry navigation). Live smoke on 127.0.0.1:8010:
+**68/68 checks PASS** (`phase10_smoke.ps1`): 3 logins, citizen
+account/ledger scoping, citizen rule create/post **403**, admin rule
+201 (inactive, v1/v2, explicit formula) + approve 200 with
+`approved_by` stamp, rule-derived post **201 amount 30.0000 computed
+server-side (client `amount: 999` ignored)** + idempotent retry **200
+same row, no double credit** + inactive rule **400
+`rule_not_active`** + over-revoke **400 `negative_balance`**,
+predictions honest (`fuel not_trained` no provenance/units, carbon
+`methodology_not_configured`), model-status all four models
+(xgb/tft `not_trained`), forecast gates (citizen **403**,
+`unsupported_target` **400**), 7-day window stored
+`insufficient_data` with **zero values**, 30-day window stored
+`baseline-naive-v1` `rule_derived` with 7 points + TFT
+`not_trained` + "NOT an ML model" assumptions, carbon lifecycle
+(citizen create/approve **403**, estimate refused before approval
+**400 `methodology_not_configured`**, approved -> 10kg => **15.0000
+kg CO2e** with factor/source/geography/baseline/approver, negative
+weight **400**), anonymous **401** on predictions/account/forecasts.
+Physical-device smoke: **BLOCKED (deferred)** -- `RZCT402G2WT` not on
+USB this session (no emulator substitution); re-run `adb reverse
+tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 11 -- Hardening and deployment
 

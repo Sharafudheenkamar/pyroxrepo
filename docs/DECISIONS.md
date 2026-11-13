@@ -172,12 +172,40 @@ stack.
     (e.g. a profile-similarity use case with trained or reviewed
     vectors) -- never as a wrapper around exact lookups.
 
+### D-019: EcoCredit formula and carbon methodology are explicit and admin-approved
+
+-   Decision: The ONLY executable EcoCredit formula is
+    `credits = factor * quantity_kg` (`factor_x_quantity_v1`), stored
+    on a versioned `EcoCreditRule` that is inactive until an
+    administrator approves it (approval stamps who/when and
+    supersedes other active versions of the same name); carbon
+    savings are computed only against an active, administrator-
+    approved `CarbonMethodology` that records baseline, boundaries,
+    emission factor, factor source/version and geography -- without
+    one, estimates are REFUSED (`methodology_not_configured`), never
+    guessed.
+-   Reason: MASTER_PROMPT section 5.13 forbids inventing a universal
+    credit value or displaying unsupported environmental claims. A
+    single explicit, configurable formula with a per-version approval
+    trail keeps every ledger amount auditable (provenance
+    `rule_derived` vs `manual_admin`, signed immutable rows,
+    idempotency keys), and refusing carbon numbers without their
+    baseline/factor/source guarantees no unsourced figure reaches a
+    user. Fuel-yield prediction deliberately has NO rule fallback for
+    the same reason: a rule-derived fuel number would need its own
+    reviewed formula.
+-   Constraint: Any new formula or emission factor must be added as a
+    new rule/methodology version and go through administrator
+    approval -- never by editing an approved version or hard-coding a
+    factor in code. Forecast baselines stay labelled
+    `baseline-naive-v1` / `rule_derived` ("NOT an ML model") and TFT
+    remains `not_trained` until a reviewed dataset exists.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.
 -   Map/routing provider and API keys.
 -   Notification provider.
 -   Local bin colour rules and target region.
--   EcoCredit formula and carbon accounting methodology.
 -   Dataset sources and final class taxonomy.
 -   Whether a separate web-based admin dashboard is required.

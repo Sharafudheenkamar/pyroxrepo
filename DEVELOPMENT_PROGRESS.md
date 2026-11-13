@@ -1,7 +1,7 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-9 complete (backend foundation on
+**Repository status:** Phases 0-10 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
 unavailable states and a persisted classification API; Random Forest
@@ -13,9 +13,13 @@ assignment, haversine DBSCAN clustering and an honestly-labelled
 nearest-neighbour route baseline with audited manual override; plant
 management with explicit material decisions, provenance-carrying
 capacity snapshots and an explainable rules-based recommender that
-serves an honest `faiss: used=false` assessment); Phase 10 (fuel,
-EcoCredits and forecasting) next.\
-**Last updated:** 2026-11-13\
+serves an honest `faiss: used=false` assessment; Phase 10 adds
+XGBoost fuel status gating with no rule fallback, an admin-approved
+versioned EcoCredit formula with an immutable idempotent ledger,
+baseline forecasts over real persisted series with TFT honestly
+`not_trained`, and carbon estimates refused without an approved
+methodology); Phase 11 (hardening and deployment) next.\
+**Last updated:** 2026-11-14\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
 documentation.
@@ -56,7 +60,14 @@ documentation.
     that filters before ranking distance and serves an honest
     `faiss: used=false` assessment; physical-device smoke deferred --
     device off USB).
--   [ ] Phase 10 XGBoost, EcoCredits and TFT forecasting.
+-   [x] Phase 10 XGBoost, EcoCredits and TFT forecasting (status-only
+    XGBoost fuel gate with no rule fallback, admin-approved versioned
+    EcoCredit formula `credits = factor * quantity_kg` with an
+    immutable idempotent ledger, `baseline-naive-v1` forecasts over
+    real persisted series with TFT honestly `not_trained`, carbon
+    estimates refused without an approved methodology carrying
+    baseline/factor/source/geography; physical-device smoke deferred --
+    device off USB).
 -   [ ] Phase 11 hardening and deployment.
 
 ## Phase details
@@ -259,10 +270,40 @@ routes `/plants*` + home entry. 47 backend + 49 Flutter tests,
 
 ### Phase 10 -- Predictions
 
-**Status:** NOT STARTED - \[ \] Fuel target/data requirements. - \[ \]
-EcoCredit formula approval. - \[ \] XGBoost pipeline. - \[ \]
-Time-series data assessment. - \[ \] TFT or documented baseline. - \[ \]
-Carbon methodology documentation.
+**Status:** DONE (2026-11-14) - \[x\] Fuel target/data requirements
+(`ai/xgb_adapter.py`: target `fuel_output_kg` with units/assumptions
+recorded ONLY in trained-artifact metadata; explicit data
+requirements -- labelled input/output history, process context,
+recorded units, documented train/eval split -- served with every
+status). - \[x\] EcoCredit formula approval (`apps/credits/`: only
+`factor_x_quantity_v1` = `credits = factor * quantity_kg` executable;
+rules versioned per name, **inactive until admin `approve/` stamps
+who/when** and supersedes same-name versions; no universal credit
+value exists). - \[x\] XGBoost pipeline (status gate
+`ready`/`not_trained`/`insufficient_data` (< `XGB_MIN_TRAINING_ROWS`
+=100 rows)/`not_configured`; **no rule fallback -- `predict()` serves
+`value: None` with status until a trained model genuinely loads**).
+- \[x\] Time-series data assessment (`ai/forecasting.py`
+`assess_series`: observations vs `FORECAST_MIN_DAYS`=14, missing
+calendar days, cleanliness; series built from REAL `WasteReport`
+counts with honest zero-filled days). - \[x\] TFT or documented
+baseline (`baseline-naive-v1` last-value naive labelled
+`provenance=rule_derived` + assumptions "NOT an ML model"; refuses
+with `values=[]` on insufficient series; `Forecast` rows store
+methodology/version/assessment/TFT status and `clean()` enforces
+no-values-when-insufficient / values-required-when-baseline;
+`tft_status()` always `not_trained`). - \[x\] Carbon methodology
+documentation (`CarbonMethodology` requires baseline, boundaries,
+emission factor, `factor_source`, geography; inactive until admin
+approval, one active at a time; `/carbon/estimates/` computes
+`kg_co2e = weight_kg * factor` with the full provenance chain or
+**refuses `methodology_not_configured`**). - \[x\] **\[H\]** every
+estimate labelled (rule_derived/manual_admin/model_predicted served
+on every row; Flutter `/credits` renders served balance, ledger
+provenance labels and the explicit formula -- nothing computed
+client-side). 51 new backend tests (380 total), 72 ML, 53 Flutter
+(4 new), `flutter analyze` clean, 68/68 live smoke;
+physical-device smoke deferred (device off USB).
 
 ### Phase 11 -- Release
 
@@ -1005,6 +1046,97 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     labelled data, EcoCredit versioned admin-approved formula,
     TFT/forecast baseline with honest `not_trained`, carbon
     methodology docs; no invented estimates).
+
+### 2026-11-14 -- Phase 10: Fuel, EcoCredits and forecasting
+
+-   **Phase:** 10 (XGBoost fuel status gate, versioned admin-approved
+    EcoCredit formula + immutable idempotent ledger, forecast series
+    assessment + documented baseline with TFT honestly `not_trained`,
+    carbon methodology lifecycle with refusal without approval,
+    Flutter credits screen) -- DONE (physical-device smoke deferred:
+    device off USB -- never faked).
+-   **Files created/changed:** backend: new `ai/xgb_adapter.py`
+    (status-only gate, no rule fallback for fuel) + `ai/forecasting.py`
+    (`assess_series`, `baseline_forecast` `baseline-naive-v1`,
+    `tft_status`); new `apps/credits/` (models with `full_clean()` in
+    `save()` + immutable transaction `save()`/`delete()` raising,
+    services `approve_rule`/`compute_rule_amount`/`post_transaction`
+    with `select_for_update` + idempotency, serializers with
+    `min_value` guards, admin-gated views, urls, migrations
+    `0001_initial`); new `apps/predictions/` (`Forecast` +
+    `CarbonMethodology` models with clean() invariants, services
+    `daily_report_series`/`run_forecast`/`estimate_carbon`/
+    `available_predictions`/`model_status`, views, urls, migrations);
+    `config/settings.py` (INSTALLED_APPS + `XGB_ARTIFACT_DIR`,
+    `XGB_MIN_TRAINING_ROWS=100`, `FORECAST_MIN_DAYS=14`,
+    `FORECAST_BASELINE_VERSION`), `config/urls.py` wired; migration
+    `collection/0002` (field alters) recorded; tests
+    `backend/tests/test_credits.py` (26) + `tests/test_predictions.py`
+    (25). Flutter: new `mobile/lib/features/credits/`
+    (`credit_models.dart`, `credit_repository.dart`,
+    `credit_controller.dart`, `credits_screen.dart`); route `/credits`
+    in `router.dart`; home-screen `creditsEntry`; test
+    `mobile/test/features/credits_flow_test.dart` (4 flows). Docs:
+    `docs/IMPLEMENTATION_CHECKLIST.md` Phase 10 -> \[x\], `CHANGELOG.md`
+    Phase 10 entry, this file.
+-   **Tests:** `python manage.py test --noinput` -> **380 tests OK
+    (exit 0)** (329 existing + 51 new: credits -- model invariants,
+    approval supersedes same-name version, `factor * quantity_kg`
+    computation, ledger immutability (update/delete raise),
+    idempotent retry never double-credits, negative-balance refusal,
+    per-type sign rules, role matrix 401/403, server-side amount
+    ignoring client `amount`, provenance `rule_derived` vs
+    `manual_admin`, own-scoped account/ledger; predictions --
+    forecasting helpers (short series refused, missing-day counting,
+    honest baseline labelling, TFT never ready), Forecast clean()
+    invariants (insufficient forbids values), zero-filled real-series
+    baseline, `unsupported_target`/403 gates, honest
+    `/predictions/` + `/system/model-status/` statuses, carbon
+    refusal `methodology_not_configured` at model + API level, full
+    methodology lifecycle with supersede and full-provenance
+    estimate). `manage.py check` -> no issues; `migrate` OK (added
+    `collection.0002` + `predictions.0002` field alters). ML
+    `unittest discover` -> **72 tests OK**. `flutter analyze` ->
+    **No issues found**; `flutter test` -> **53 tests OK** (49
+    existing + 4 new credit flows: served balance/ledger provenance/
+    explicit formula, honest empty state, error + Retry recovery,
+    home entry navigation). Live smoke `phase10_smoke.ps1` on
+    127.0.0.1:8010 -> **68/68 PASS** (3 logins; account/ledger
+    scoping; citizen 403s; rule 201 inactive v1/v2 + approve stamps;
+    rule-derived post 201 amount 30.0000 computed server-side with
+    client `amount:999` ignored; idempotent retry 200 same row;
+    inactive rule 400 `rule_not_active`; over-revoke 400
+    `negative_balance`; fuel `not_trained` no provenance/units; carbon
+    `methodology_not_configured`; model-status four models xgb+tft
+    `not_trained`; forecast 403/400 gates; 7-day window
+    `insufficient_data` zero values; 30-day `baseline-naive-v1`
+    `rule_derived` 7 points + TFT `not_trained`; carbon lifecycle
+    refusal then 10kg -> 15.0000 kg CO2e with factor/source/geography/
+    baseline/approver; anonymous 401s).
+-   **Blockers/assumptions:** Physical-device smoke **BLOCKED, not
+    PASS** -- `RZCT402G2WT` off USB all session; no emulator
+    substitution. Re-run `adb reverse tcp:8010 tcp:8010` + install on
+    re-plug. Real PyroX YOLO training BLOCKED on annotated dataset;
+    real RF training BLOCKED on reviewed ground-truth CSV; XGBoost
+    fuel BLOCKED on labelled historical input/output dataset (adapter
+    honestly `not_trained`, **no rule fallback by design** -- a
+    rule-derived fuel number would need its own reviewed formula);
+    TFT BLOCKED on a reviewed long clean time series (baseline served
+    instead, explicitly labelled not-an-ML-model). Learned this phase:
+    (1) Django `JSONField` requires `blank=True` to accept `[]`/
+    `{}` through `full_clean()` -- an insufficient `Forecast` stores
+    `values=[]` and would otherwise raise on save; (2) when
+    `save()` runs `full_clean()`, a duplicate unique constraint is
+    reported as Django `ValidationError` BEFORE the DB constraint --
+    tests must expect that, not `IntegrityError`; (3) the smoke
+    creates an active carbon methodology in the dev DB, so a re-run
+    needs cleanup first (the pre-approval refusal checks assume no
+    active methodology); (4) DRF `DecimalField` needs an explicit
+    `min_value` in the serializer or a `0` factor reaches
+    `full_clean()` and becomes a 500 instead of a 400.
+-   **Next task:** Phase 11 -- hardening and deployment (end-to-end
+    tests, security review, performance review, deployment
+    configuration, backup/restore guide, demo guide).
 
 ## Required update format for future sessions
 
