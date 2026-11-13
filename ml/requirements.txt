@@ -39,6 +39,11 @@ easyocr
 # Used directly by ml/scripts (seeding) and transitively by ultralytics.
 numpy
 
-# Phase 6+ (EasyOCR, scikit-learn) is documented in
-# docs/AI_ML_IMPLEMENTATION_PLAN.md and will be added when those
-# phases begin -- never install or import them speculatively.
+# --- scikit-learn (Phase 6: Random Forest suitability) -----------------
+# source : PyPI "scikit-learn" (https://github.com/scikit-learn/scikit-learn)
+# licence: BSD-3-Clause
+# size   : ~12 MB wheel + joblib (~300 KB) + threadpoolctl (~20 KB);
+#          no model downloads -- the trained forest is small (MBs)
+# Used by ml/scripts/train_rf.py + eval_rf.py and by the serving
+# adapter backend/ai/rf_adapter.py (model load only).
+scikit-learn

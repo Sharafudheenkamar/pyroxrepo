@@ -18,6 +18,90 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-13\] Phase 6 -- Random Forest recyclability/suitability
+
+### Added
+
+-   `backend/ai/tabular_schema.py`: single source of truth for the
+    ground-truth CSV schema (guide section 4 columns + `source_event`
+    split key), pure-python validation, deterministic one-hot encoder
+    (median impute, sorted vocabularies, unseen -> all-zero),
+    `source_event` group split (seeded, whole events only), majority
+    baseline and precision/recall/F1/confusion metrics -- imported by
+    BOTH `ml/scripts` and the serving adapter so training and serving
+    can never drift.
+-   `ml/templates/rf_ground_truth_template.csv` (header-only, no
+    fabricated example rows) + `ml/templates/README.md` documenting
+    every column, the target vocabulary (`accepted` /
+    `requires_sorting` / `not_accepted` -- never a vague "recyclability"
+    number) and the workflow.
+-   `ml/scripts/validate_labels.py`: structural validation with JSON
+    report (missing columns/cells, duplicate `sample_id`, bad
+    targets/weight_source/weights/ISO dates), class distribution,
+    source-event counts and the 50-row data gate; exit 0/1/2.
+-   `ml/scripts/train_rf.py` + `ml/configs/rf_baseline.yaml`:
+    validation gate first, seeded `source_event` group split with a
+    final untouched test side, `RandomForestClassifier` (seeded,
+    `n_jobs=1`), majority-baseline comparison, per-class metrics, and
+    `run_metadata.json` (training/test rows, split events, CSV sha256,
+    library versions, `metrics_scope` explicitly "NOT a claim of
+    real-world accuracy"). Exit codes: 0 trained, 1 refused, 2 no CSV,
+    3 `insufficient_data` (training side < `min_training_rows`, nothing
+    written); `--dry-run` never trains.
+-   `ml/scripts/eval_rf.py`: evaluates an artifact directory on a
+    labelled CSV; missing artifact -> `status: not_trained` exit 2 with
+    zero invented numbers; <10 rows -> `insufficient_data` exit 3.
+-   `backend/ai/rf_adapter.py`: status-aware serving adapter --
+    `ready` only when artifacts exist AND recorded `training_rows` >=
+    50 (hand-placed under-trained artifacts report `insufficient_data`
+    and are never served), corrupt artifacts -> `not_configured`,
+    otherwise `not_trained` + the provisional **rule-derived**
+    assessment (`rf-rules-v1`: non-plastic/high contamination ->
+    `not_accepted`, mixed/medium -> `requires_sorting`, missing or
+    unrecognised inputs -> `null` label + `needs_human_review`, never a
+    silent "accepted"). Model predictions report
+    `provenance: model_predicted` with probabilities explicitly
+    labelled "uncalibrated model probability".
+-   `backend/apps/recyclability/`: stateless app (no models, no
+    tables) exposing `GET /api/v1/recyclability/status/` (honest
+    status/target/rules versions, no metrics while untrained) and
+    `POST /api/v1/recyclability/assess/` (validated feature payload,
+    PyroX error contract `details.{field}.{code,message}`, disclaimer
+    on every response).
+-   Settings: `RF_ARTIFACT_DIR`, `RF_MIN_TRAINING_ROWS`,
+    `RF_RULES_VERSION`; `ml/requirements.txt` documents scikit-learn
+    (BSD-3-Clause, ~12 MB wheel + joblib, no model downloads);
+    `scikit-learn 1.9.1` installed in `.venv` for the pipeline.
+
+### Verified
+
+-   `python manage.py test` -> **173 tests OK (exit 0)** (147 existing
+    + 26 new in `test_rf_service.py`/`test_recyclability_api.py`);
+    `python -m unittest discover -s ml\tests` -> **72 tests OK** (42
+    existing + 30 new in `test_rf_pipeline.py` covering schema
+    validation, encoder determinism/one-hot width, group-split leakage,
+    hand-checked metrics and all refusal paths).
+-   Real refusal runs: `validate_labels` missing file -> **exit 2**
+    with template/guide pointer; `train_rf` on the header-only
+    template -> **exit 1** "zero data rows" (nothing trained);
+    `eval_rf` with no artifact -> **`status: not_trained` exit 2**,
+    no metrics printed.
+-   Live API smoke on 127.0.0.1:8010: login `200` ->
+    `GET /api/v1/recyclability/status/ **200**` = `not_trained` with
+    `model_version: null` and no metric fields; `POST
+    /api/v1/recyclability/assess/ **200**` = `provenance: rule_derived`
+    + `rules_version: rf-rules-v1` + disclaimer + `probability: null`
+    (clean PET -> `accepted`); invalid `weight_source` -> **400**
+    `details.weight_source.code=invalid_choice`; negative weight ->
+    **400** `details.weight_g.code=invalid_value`; unknown polymer ->
+    `suitability_label: null` + `needs_human_review: true`; anonymous
+    -> **401**.
+-   Real RF training/evaluation on PyroX data: **BLOCKED (not PASS)**
+    -- no reviewed ground-truth CSV exists yet (template is
+    header-only by design); until >= 50 real labelled rows exist the
+    API reports `not_trained` and serves only the labelled rule
+    assessment. No fabricated labels, predictions or metrics anywhere.
+
 ## \[2026-11-13\] Phase 5 -- OCR and hybrid decision engine
 
 ### Added

@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.waste",
     "apps.classification",
+    "apps.recyclability",
 ]
 
 MIDDLEWARE = [
@@ -149,6 +150,16 @@ CLASSIFICATION_THRESHOLD_VERSION = env(
 CLASSIFICATION_RULES_VERSION = env(
     "CLASSIFICATION_RULES_VERSION", default="rules-v1"
 )
+
+# Random Forest suitability artifacts (Phase 6). Empty/missing artifact
+# directory -> adapter status "not_trained" + the provisional rule
+# assessment; an artifact trained on fewer than RF_MIN_TRAINING_ROWS
+# labelled rows is reported "insufficient_data" and never served.
+RF_ARTIFACT_DIR = env(
+    "RF_ARTIFACT_DIR", default=str(REPO_ROOT / "ml" / "artifacts" / "rf")
+)
+RF_MIN_TRAINING_ROWS = env.int("RF_MIN_TRAINING_ROWS", default=50)
+RF_RULES_VERSION = env("RF_RULES_VERSION", default="rf-rules-v1")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

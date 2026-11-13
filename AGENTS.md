@@ -34,9 +34,9 @@ smallest safe alternative before changing anything.
 
 ``` text
 backend/     Django project: config/ (settings, urls), apps/ (accounts,
-             waste, classification, collection, plants, credits,
-             analytics, notifications, audit), ai/ (service adapters),
-             tests/, requirements/
+             waste, classification, recyclability, collection, plants,
+             credits, analytics, notifications, audit), ai/ (service
+             adapters), tests/, requirements/
 mobile/      Flutter app (lib/app, lib/core, lib/features, test/)
 ml/          datasets/, configs/, scripts/, artifacts/, reports/ (large
              binaries and datasets are git-ignored)

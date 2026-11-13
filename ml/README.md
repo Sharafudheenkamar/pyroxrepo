@@ -1,7 +1,8 @@
 # PyroX ML workspace
 
-Status: **Phase 4 tooling shipped** (validation, training, evaluation);
-phases 6 and 10 add OCR + tabular models and export.
+Status: **Phase 4 + Phase 6 tooling shipped** (YOLO dataset validation
+/ training / evaluation; tabular label validation / Random Forest
+training / evaluation); phase 10 adds export.
 
 ``` text
 ml/
@@ -10,6 +11,7 @@ ml/
   configs/     training configurations (seeds, hyperparameters)
   scripts/     dataset validation, training, evaluation, export
   tests/       unit tests for the scripts (stdlib unittest)
+  templates/   header-only CSV templates (never example rows)
   artifacts/   trained model files + run metadata (git-ignored)
   reports/     evaluation reports, confusion matrices (git-ignored)
 ```
@@ -37,6 +39,35 @@ ml/
 
 The Django inference adapter is `backend/ai/yolo_adapter.py`; point it
 at a trained artifact with `YOLO_WEIGHTS_PATH=ml\artifacts\<name>\best.pt`.
+
+## Phase 6 workflow (Random Forest suitability)
+
+``` powershell
+# 1. Copy the header-only template and annotate real, reviewed rows
+#    (columns per docs/DATASET_ANNOTATION_GUIDE.md section 4)
+Copy-Item ml\templates\rf_ground_truth_template.csv ml\datasets\rf_labels.csv
+
+# 2. Validate the labels (exit 0 = structurally valid; also reports
+#    rows/source events/class distribution and the 50-row data gate)
+..\.venv\Scripts\python.exe ml\scripts\validate_labels.py ml\datasets\rf_labels.csv
+
+# 3. Dry-run the pre-flight, then train (exit 3 = insufficient_data,
+#    nothing is written; exit 0 writes model.joblib + encoder.json +
+#    run_metadata.json to ml\artifacts\rf)
+..\.venv\Scripts\python.exe ml\scripts\train_rf.py --csv ml\datasets\rf_labels.csv --dry-run
+..\.venv\Scripts\python.exe ml\scripts\train_rf.py --csv ml\datasets\rf_labels.csv
+
+# 4. Evaluate a labelled holdout against the artifact directory
+#    (exit 2 = not_trained when no artifact exists -- no invented numbers)
+..\.venv\Scripts\python.exe ml\scripts\eval_rf.py --csv ml\datasets\rf_holdout.csv --model ml\artifacts\rf
+```
+
+The Django serving adapter is `backend/ai/rf_adapter.py` (status
+`not_trained` until a real artifact exists, then the provisional
+`rf-rules-v1` **rule-derived** assessment; the schema and encoder are
+shared through `backend/ai/tabular_schema.py` so training and serving
+cannot drift). Endpoints: `GET /api/v1/recyclability/status/`,
+`POST /api/v1/recyclability/assess/`.
 
 ## Rules
 

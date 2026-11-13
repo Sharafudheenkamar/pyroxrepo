@@ -8,6 +8,7 @@ of fabricated output (MASTER_PROMPT safety rules).
 """
 from .decision import HybridDecision, HybridDecisionService
 from .ocr_adapter import EasyOcrAdapter, OcrObservation, OcrResult
+from .rf_adapter import RandomForestAdapter
 from .types import Detection, DetectionResult, ModelStatus
 from .yolo_adapter import YoloDetector
 
@@ -20,5 +21,6 @@ __all__ = [
     "ModelStatus",
     "OcrObservation",
     "OcrResult",
+    "RandomForestAdapter",
     "YoloDetector",
 ]

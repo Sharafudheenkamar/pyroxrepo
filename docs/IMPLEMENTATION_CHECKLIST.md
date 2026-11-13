@@ -153,19 +153,51 @@ a trained dataset (recorded honestly, never faked).
 
 ## Phase 6 -- Random Forest recyclability
 
--   [ ] Feature schema + CSV template + annotation guide linkage.
--   [ ] Data validation (missing values, unknown categories,
-        out-of-range).
--   [ ] Training/evaluation script (baseline vs RF, split by item/
-        source, class metrics, calibration check).
--   [ ] Inference service with explicit `not_trained` /
-        `insufficient_data` states.
--   [ ] Provisional rule-based assessment clearly labelled.
--   [ ] **[H]** No RF score shown unless a model was genuinely trained
-        and evaluated; artifact + metrics recorded.
+-   [x] Feature schema + CSV template + annotation guide linkage --
+        `backend/ai/tabular_schema.py` (single source of truth shared
+        by ML scripts and the serving adapter), header-only
+        `ml/templates/rf_ground_truth_template.csv` + template README,
+        guide section 4 updated (source_event split key, weight_source
+        vocabulary, validator pointer).
+-   [x] Data validation (missing columns/cells, duplicate sample_id,
+        bad targets/weight_source/weights/dates) --
+        `ml/scripts/validate_labels.py` (exit 0/1/2, JSON report,
+        class distribution + 50-row gate summary).
+-   [x] Training/evaluation script (majority baseline vs RF, group
+        split by `source_event`, per-class precision/recall/F1 +
+        confusion matrix) -- `ml/scripts/train_rf.py` (exits 0/1/2/3;
+        exit 3 = `insufficient_data`, nothing written) +
+        `ml/scripts/eval_rf.py` (exit 2 = `not_trained`, never
+        invents numbers) + `ml/configs/rf_baseline.yaml` (seeded).
+        **Calibration check:** no calibration is claimed instead --
+        model probabilities are explicitly labelled "uncalibrated model
+        probability". **[H]**
+-   [x] Inference service with explicit `not_trained` /
+        `insufficient_data` states -- `backend/ai/rf_adapter.py`
+        (`not_trained` / `insufficient_data` when run_metadata rows <
+        50 / `not_configured` on corrupt artifacts) wired to
+        `GET /api/v1/recyclability/status/` and stateless
+        `POST /api/v1/recyclability/assess/` (app has no models/tables).
+-   [x] Provisional rule-based assessment clearly labelled --
+        `rf-rules-v1` rules return `provenance: rule_derived` with
+        `rules_version`, `probability: null`, disclaimer, and `null`
+        label + `needs_human_review` on missing/unrecognised inputs
+        (never silently "accepted").
+-   [x] **[H]** No RF score shown unless a model was genuinely trained
+        and evaluated; artifact + metrics recorded --
+        `run_metadata.json` records `training_rows`, split events,
+        CSV sha256, versions and `metrics_scope` ("held-out split ...
+        NOT a claim of real-world accuracy"); status/assess endpoints
+        return no metrics at all while `not_trained`.
 
 **Acceptance:** pipeline runs on template/validation data; API reports
-honest model status.
+honest model status -- **MET**: 173 backend tests OK (26 new) + 72 ML
+tests OK; real refusals verified (missing CSV exit 2, header-only
+template refused exit 1, `eval_rf` `status: not_trained` exit 2); live
+smoke: `GET status 200` = honest `not_trained` with no metrics,
+`POST assess 200` = `rule_derived` + disclaimer, invalid fields `400`
+with `details.{field}.{code,message}`, anonymous `401`, unknown polymer
+-> `null` label + human review.
 
 ## Phase 7 -- History, corrections and dashboard
 

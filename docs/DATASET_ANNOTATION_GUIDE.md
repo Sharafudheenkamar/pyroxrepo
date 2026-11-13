@@ -33,11 +33,20 @@ needed.
 
 ## 4. Ground truth for Random Forest
 
-Create a CSV with: - sample_id - polymer_type_confirmed - weight_g -
-weight_source - colour - contamination_level - condition - resin_code -
-resin_code_evidence - mixed_material - local_collection_acceptance -
-plant_id (if plant-specific) - suitability_label -
+Create a CSV from
+`ml/templates/rf_ground_truth_template.csv` (header-only; never
+fabricate rows) with: - sample_id - source_event (group key for the
+train/test split: all rows from one physical item or collection event
+share the same value; never duplicate an event across splits) -
+polymer_type_confirmed - weight_g - weight_source (user_entered /
+scale_measured / unknown) - colour - contamination_level - condition -
+resin_code - resin_code_evidence - mixed_material -
+local_collection_acceptance - plant_id (if plant-specific) -
+suitability_label (accepted / requires_sorting / not_accepted) -
 label_definition_version - reviewer - review_date
+
+Validate with `ml/scripts/validate_labels.py` before any training; the
+machine-readable rules live in `backend/ai/tabular_schema.py`.
 
 Do not use predicted YOLO labels as ground truth without human
 verification. Do not invent target values to make a model train.

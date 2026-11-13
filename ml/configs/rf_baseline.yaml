@@ -1,0 +1,29 @@
+# PyroX Random Forest baseline training configuration (Phase 6).
+#
+# Documented starting points, not measured results. Tune on real data
+# and record every change here (git) plus the run metadata written by
+# ml/scripts/train_rf.py (ml/artifacts/, git-ignored).
+#
+# Training refuses to start unless ml/scripts/validate_labels.py passes
+# on the target CSV (docs/DATASET_ANNOTATION_GUIDE.md section 4) and at
+# least `min_training_rows` reviewed rows exist.
+
+# Model (scikit-learn RandomForestClassifier).
+model: RandomForestClassifier
+n_estimators: 300
+max_depth: null          # null = grow until pure (default RF behaviour)
+min_samples_leaf: 2
+class_weight: balanced_subsample
+
+# Determinism (project rule: anything ML-related is seeded).
+seed: 42
+
+# Split: whole source_event groups, this fraction of ROWS to test.
+test_fraction: 0.2
+
+# Honest data gate: below this many labelled rows the pipeline reports
+# `insufficient_data` and trains nothing (MASTER_PROMPT 5.7 rule 4).
+min_training_rows: 50
+
+# Output location (git-ignored; see root .gitignore).
+out_dir: ml/artifacts/rf

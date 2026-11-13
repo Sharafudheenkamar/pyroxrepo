@@ -1,11 +1,12 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-5 complete (backend foundation on
+**Repository status:** Phases 0-6 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
-unavailable states and a persisted classification API); Phase 6
-(Random Forest recyclability) next.\
+unavailable states and a persisted classification API; Random Forest
+suitability pipeline with honest `not_trained` state and labelled rule
+fallback); Phase 7 (history, corrections and dashboard) next.\
 **Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -27,8 +28,9 @@ documentation.
     evidence -> decision API; real OCR inference verified live on a
     rendered marking with easyocr 1.7.2; YOLO detector still BLOCKED
     on dataset/ultralytics).
--   [ ] Phase 5 OCR and hybrid decision engine.
--   [ ] Phase 6 Random Forest recyclability pipeline.
+-   [x] Phase 6 Random Forest recyclability pipeline (schema/validator/
+    train/eval scripts + stateless status/assess API; real RF training
+    BLOCKED on reviewed ground-truth labels -- never faked).
 -   [ ] Phase 7 history, corrections and dashboard.
 -   [ ] Phase 8 collection and route management.
 -   [ ] Phase 9 plant management and recommendations.
@@ -126,10 +128,26 @@ faked).
 
 ### Phase 6 -- Random Forest
 
-**Status:** NOT STARTED - \[ \] Feature schema. - \[ \] Ground-truth
-label definition. - \[ \] CSV template. - \[ \] Data validation. - \[ \]
-Baseline and Random Forest training. - \[ \] Evaluation/calibration. -
-\[ \] Inference integration.
+**Status:** DONE (2026-11-13) - \[x\] Feature schema shared by ML
+scripts and serving adapter (`backend/ai/tabular_schema.py`). -
+\[x\] Ground-truth label definition (accepted / requires_sorting /
+not_accepted + provenance columns, guide section 4). - \[x\] Header-only
+CSV template (`ml/templates/` + README). - \[x\] Data validation
+(`ml/scripts/validate_labels.py`, exit 0/1/2, JSON report). -
+\[x\] Baseline and Random Forest training with seeded `source_event`
+group split (`ml/scripts/train_rf.py`, exits 0/1/2/3, `--dry-run`
+never trains, `run_metadata.json` with sha256 + `metrics_scope`). -
+\[x\] Evaluation vs majority baseline with per-class precision/recall/
+F1 + confusion matrix (`ml/scripts/eval_rf.py`, `not_trained` exit 2
+without artifacts; no calibration claimed -- probabilities labelled
+"uncalibrated"). - \[x\] Inference integration:
+`backend/ai/rf_adapter.py` (`ready`/`not_trained`/
+`insufficient_data`/`not_configured`) + stateless
+`backend/apps/recyclability/` (`GET /status/`, `POST /assess/`) with
+provisional `rf-rules-v1` **rule_derived** fallback and disclaimer. -
+\[ \] Real RF training on PyroX labels -- **BLOCKED: no reviewed
+ground-truth CSV** (template header-only by design; >= 50 real rows
+required; never faked).
 
 ### Phase 7 -- History and analytics
 
@@ -583,6 +601,96 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     schema, annotation CSV template, validation, training/evaluation
     pipeline with explicit `not_trained`/`insufficient_data` states,
     provisional rule assessment clearly labelled).
+
+### 2026-11-13 -- Phase 6: Random Forest recyclability/suitability
+
+-   **Phase:** 6 (Random Forest suitability) -- DONE (pipeline +
+    stateless status/assess API shipped; real RF training BLOCKED on
+    reviewed ground-truth labels -- never faked).
+-   **Files created/changed:** `backend/ai/tabular_schema.py`,
+    `backend/ai/rf_adapter.py`, `backend/ai/__init__.py` (export),
+    `backend/apps/recyclability/` (`__init__.py`, `apps.py`,
+    `serializers.py`, `views.py`, `urls.py` -- no models/migrations
+    by design), `backend/config/settings.py` (`INSTALLED_APPS`,
+    `RF_ARTIFACT_DIR`, `RF_MIN_TRAINING_ROWS`, `RF_RULES_VERSION`),
+    `backend/config/urls.py`, `ml/templates/
+    rf_ground_truth_template.csv` + `ml/templates/README.md`,
+    `ml/configs/rf_baseline.yaml`, `ml/scripts/{validate_labels,
+    train_rf,eval_rf}.py`, `ml/requirements.txt` (scikit-learn
+    documented), `ml/README.md`, `ml/tests/test_rf_pipeline.py`,
+    `backend/tests/{test_rf_service,test_recyclability_api}.py`,
+    `docs/DATASET_ANNOTATION_GUIDE.md` (section 4: source_event +
+    target vocabulary + validator), `AGENTS.md` (layout +
+    recyclability), docs (`IMPLEMENTATION_CHECKLIST`, `CHANGELOG`,
+    `DEVELOPMENT_PROGRESS`).
+-   **Implementation summary:** shared pure-python schema (guide
+    section 4 columns + `source_event` split key) with validation,
+    deterministic one-hot encoder (median impute, unseen -> all-zero),
+    seeded group split keeping whole events together, majority
+    baseline and PRF/confusion metrics -- imported by both ML scripts
+    and the serving adapter so they cannot drift; header-only template
+    (no fabricated rows); `validate_labels` (exit 0/1/2 + JSON report +
+    50-row gate); `train_rf` (validation gate -> group split ->
+    `insufficient_data` exit 3 when the TRAINING side < `min_training_rows`
+    -> seeded `RandomForestClassifier` -> artifacts +
+    `run_metadata.json` with split events, CSV sha256, versions and
+    `metrics_scope: NOT a claim of real-world accuracy`; `--dry-run`
+    never trains; `--out` keeps test runs out of the real artifact
+    dir); `eval_rf` (`not_trained` exit 2 without artifacts, <10 rows
+    `insufficient_data` exit 3, no invented numbers);
+    `RandomForestAdapter` statuses `ready`/`not_trained`/
+    `insufficient_data` (artifacts with recorded rows < 50 refused)/
+    `not_configured` (corrupt), rule fallback `rf-rules-v1`
+    (`rule_derived`, disclaimer, `null` label + `needs_human_review`
+    on missing/unrecognised input, never a silent "accepted"), model
+    path `model_predicted` with "uncalibrated model probability";
+    stateless `GET /api/v1/recyclability/status/` + `POST
+    /api/v1/recyclability/assess/` with the PyroX field-error
+    contract.
+-   **Tests/commands executed (actual results):**
+    -   `python manage.py test` -> **173 tests OK, exit 0** (147
+        existing + 26 new: rule verdicts, artifact gates incl.
+        under-trained refusal + corrupt-artifact `not_configured`,
+        real sklearn fixture model predict_proba plumbing, settings
+        flow, API auth/contract/statelessness).
+    -   `python -m unittest discover -s ml\tests` -> **72 tests OK,
+        exit 0** (42 existing + 30 new: schema/template identity,
+        14 validation cases, encoder determinism/one-hot width/
+        imputation, group-split leakage + determinism + single-event
+        refusal, hand-checked accuracy/PRF/majority tie-break, and all
+        script refusals + a real seeded train/eval on synthetic
+        fixture rows -- mechanics only, never presented as accuracy).
+    -   `py_compile` clean on all 16 new/changed Python files; config
+        YAML parses.
+    -   Real refusals: `validate_labels` missing file -> **exit 2**
+        (guide pointer); `train_rf` on the header-only template ->
+        **exit 1** "zero data rows"; `eval_rf` without artifacts ->
+        **`status: not_trained` exit 2**, no metrics printed.
+    -   Live smoke on 127.0.0.1:8010 (adb reverse re-established for
+        `RZCT402G2WT`): `GET /api/v1/recyclability/status/ **200**`
+        = `not_trained`, `model_version: null`, no metric fields;
+        `POST /api/v1/recyclability/assess/ **200**` =
+        `provenance: rule_derived`, `rules_version: rf-rules-v1`,
+        disclaimer, `probability: null` (clean PET -> `accepted`);
+        invalid `weight_source` -> **400**
+        `details.weight_source.code=invalid_choice`; negative weight
+        -> **400** `details.weight_g.code=invalid_value`; unknown
+        polymer -> `suitability_label: null` +
+        `needs_human_review: true`; anonymous -> **401**.
+-   **Blockers/assumptions:** Real RF training/evaluation **BLOCKED,
+    not PASS** -- no reviewed ground-truth CSV exists (template is
+    header-only by design; >= 50 training rows after the
+    `source_event` split required). scikit-learn 1.9.1 + joblib 1.6.0
+    installed in `.venv` (documented in `ml/requirements.txt`).
+    Fixture-trained artifacts stay in temp dirs (tests use `--out`),
+    so `ml/artifacts/rf` remains empty and the API stays honestly
+    `not_trained`. Physical device dropped off USB after the server
+    restart (adb reverse deferred -- no Phase 6 mobile work depends on
+    it; re-run `adb reverse tcp:8010 tcp:8010` when re-plugged).
+    Docker/emulator blockers unchanged (D-014 dev cluster).
+-   **Next task:** Phase 7 -- history, corrections and dashboard
+    (classification history, immutable correction events, reviewed
+    dataset export, real statistics APIs, Flutter dashboard).
 
 ## Required update format for future sessions
 
