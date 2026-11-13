@@ -135,6 +135,20 @@ class _ProfileView extends StatelessWidget {
                 icon: const Icon(Icons.bar_chart),
                 label: const Text('Statistics dashboard'),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('collectionEntry'),
+                onPressed: () => context.push('/collection'),
+                icon: const Icon(Icons.recycling_outlined),
+                label: const Text('Collection requests'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('routesEntry'),
+                onPressed: () => context.push('/routes'),
+                icon: const Icon(Icons.route_outlined),
+                label: const Text('Routes'),
+              ),
               const SizedBox(height: 24),
               Card(
                 child: Padding(

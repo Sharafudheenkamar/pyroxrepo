@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.classification",
     "apps.recyclability",
     "apps.analytics",
+    "apps.collection",
 ]
 
 MIDDLEWARE = [
@@ -161,6 +162,21 @@ RF_ARTIFACT_DIR = env(
 )
 RF_MIN_TRAINING_ROWS = env.int("RF_MIN_TRAINING_ROWS", default=50)
 RF_RULES_VERSION = env("RF_RULES_VERSION", default="rf-rules-v1")
+
+# Collection clustering + route baseline (Phase 8). Every value below
+# is an ASSUMPTION recorded per route/clustering run -- changing one
+# here changes future plans only, never retroactively rewrites history.
+COLLECTION_DBSCAN_EPS_M = env.float("COLLECTION_DBSCAN_EPS_M", default=250.0)
+COLLECTION_DBSCAN_MIN_SAMPLES = env.int(
+    "COLLECTION_DBSCAN_MIN_SAMPLES", default=2
+)
+COLLECTION_ROUTE_SPEED_KMH = env.float(
+    "COLLECTION_ROUTE_SPEED_KMH", default=30.0
+)
+COLLECTION_SERVICE_SECONDS_PER_STOP = env.int(
+    "COLLECTION_SERVICE_SECONDS_PER_STOP", default=300
+)
+COLLECTION_ROUTE_START_HOUR = env.int("COLLECTION_ROUTE_START_HOUR", default=8)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

@@ -18,6 +18,102 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-13\] Phase 8 -- Collection and route planning
+
+### Added
+
+-   `apps/collection/` (migration `0001_initial`): consent-gated
+    `CollectionRequest` (coordinates only persist with
+    `location_consent`; `estimated_weight_provenance` on every
+    estimate), immutable `StatusEvent` timeline, append-only
+    `Assignment` (partial unique one-active-per-request), `Vehicle`,
+    `ClusteringRun` + `Batch`, `Route` + `RouteStop` (unique sequence
+    per route) + immutable `RouteAuditEvent`. State machine: owner
+    transitions for their own requests (cancel while `requested`),
+    dispatcher (administrator/plant_manager) for
+    scheduling/assignment/cancel, and `COLLECTOR_TRANSITIONS`
+    assigned -> in_progress -> completed restricted to the actively
+    assigned collector; non-owner detail = **404** (no existence leak).
+-   Collection APIs: `GET/POST /api/v1/collection-requests/`,
+    `GET /collection-requests/{id}/`,
+    `POST .../transition/` (validates the transition server-side),
+    `GET .../events/` (immutable history),
+    `POST .../assign/` (dispatcher only),
+    `GET /api/v1/collectors/` (dispatcher roster), citizen list
+    scoped to own rows.
+-   DBSCAN clustering -- `apps/collection/clustering.py`: sklearn
+    DBSCAN with `metric='haversine'` + `algorithm='ball_tree'`, eps
+    converted metres -> radians (mean earth radius 6371008.8 m), so
+    distances are great-circle, never raw lat/lon Euclidean; honest
+    counts (`eligible_count`, `excluded_no_location`, `noise_count`,
+    `batch_count`), algorithm recorded as `dbscan-haversine-v1`;
+    dispatcher-only (`POST /api/v1/clustering/runs/`, citizen **403**).
+-   Conventional route baseline -- `apps/collection/routing.py`:
+    `nearest-neighbour-haversine-v1` with rule-derived travel/service/
+    arrival times from the recorded assumptions (speed km/h, service
+    seconds/stop, start hour), capacity check against vehicle kg
+    limits using **user-entered estimates** (labelled
+    `user_entered_estimates`, never a measurement), per-stop time
+    window `window_ok`, server-computed `violations[]` + `feasible`;
+    every route serves its `assumptions` payload including a label
+    that explicitly says "baseline -- NOT GNN/DRL optimisation".
+-   `POST /api/v1/routes/{id}/override/` -- dispatcher manual reorder:
+    two-phase sequence update (temp range 1_000_000+ sidesteps
+    `unique_sequence_per_route` IntegrityError), geometry and
+    feasibility recomputed, immutable `RouteAuditEvent`
+    (`manual_reorder`, before/after stop orders) appended and served
+    in route detail.
+-   Flutter `mobile/lib/features/collection/` -- `/collection` list
+    (API-scoped own rows), `/collection/new` form (consent toggle;
+    captured GPS sent only when consented), `/collection/:id` detail
+    (status chip, role-gated transition buttons, immutable event
+    timeline, dispatcher assign card hidden for citizens),
+    `/routes` list (dispatcher plan FAB), `/routes/:id` detail with a
+    zero-dependency `CustomPaint` schematic of the stop order,
+    assumptions/violations/audit sections; home-screen entry points
+    `Collection requests` + `Routes`.
+
+### Verified
+
+-   `python manage.py test` -> **282 tests OK (exit 0)** (212 existing
+    + 70 new in `tests/test_collection.py`: consent gating 400
+    `consent_required`, owner vs dispatcher vs collector transition
+    matrix, non-owner 404, assignment partial-unique + role gates,
+    haversine clustering counts/ordering/determinism, route solver
+    determinism + capacity/time-window violations + assumptions
+    payload, override audit immutability, collector route scoping,
+    derived route completion from request states).
+-   `python -m unittest discover -s ml/tests` -> **72 tests OK**;
+    `manage.py check` -> no issues.
+-   `flutter analyze` -> **No issues found**; `flutter test` ->
+    **42 tests OK** (33 existing + 9 new collection flows: list
+    renders exactly what the API served, honest empty state, error +
+    Retry recovery, consented vs unconsented submit payloads, owner
+    transition flow with citizen UI hiding dispatcher actions,
+    dispatcher plan flow, citizen sees no plan FAB, route detail
+    assumptions/violations/schematic + audited override).
+-   Live smoke on 127.0.0.1:8010 -- **44/44 checks PASS** (`phase8_
+    smoke.ps1`): 3 logins (citizen/plant_manager/collector), consent-
+    gated creates, citizen scoping, dispatcher scheduling, owner cancel
+    rules (**403** after scheduled), events timeline, clustering run
+    (`eligible=2 batches=1 dbscan-haversine-v1`, citizen **403**),
+    route plan **201** (label contains "NOT GNN/DRL", 2 stops, 94.0 m,
+    feasible), collector route scoping + plan **403**, override
+    **200** with `manual_reorder` audit, assignment + collector
+    progression, route **auto-completed** derived from request states,
+    citizen route detail **404**.
+-   Physical-device smoke: **BLOCKED (deferred, not PASS)** --
+    `RZCT402G2WT` off USB all session; no emulator substitution.
+    Re-run `adb reverse tcp:8010 tcp:8010` + install when re-plugged.
+
+### Fixed
+
+-   All four collection screens now check `hasError` BEFORE `isLoading`
+    (same pattern as the Phase 7 dashboard): riverpod 3.5 auto-retries
+    keep `hasError` true while a retry is in flight, so a failed
+    request list previously showed the loading spinner forever instead
+    of the error + Retry state -- caught by the new widget test.
+
 ## \[2026-11-13\] Phase 7 -- History, corrections and dashboard
 
 ### Added

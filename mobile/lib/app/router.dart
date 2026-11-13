@@ -6,6 +6,11 @@ import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/auth/splash_screen.dart';
+import '../features/collection/collection_list_screen.dart';
+import '../features/collection/request_detail_screen.dart';
+import '../features/collection/request_form_screen.dart';
+import '../features/collection/route_detail_screen.dart';
+import '../features/collection/route_list_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/reports/report_detail_screen.dart';
@@ -50,6 +55,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/reports/:id',
         builder: (context, state) => ReportDetailScreen(
           reportId: int.parse(state.pathParameters['id']!),
+        ),
+      ),
+      // Collection requests + routes (Phase 8). Literals are
+      // registered before the `:id` variants so they win the match.
+      GoRoute(
+        path: '/collection',
+        builder: (context, state) => const CollectionListScreen(),
+      ),
+      GoRoute(
+        path: '/collection/new',
+        builder: (context, state) => const RequestFormScreen(),
+      ),
+      GoRoute(
+        path: '/collection/:id',
+        builder: (context, state) => RequestDetailScreen(
+          requestId: int.parse(state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/routes',
+        builder: (context, state) => const RouteListScreen(),
+      ),
+      GoRoute(
+        path: '/routes/:id',
+        builder: (context, state) => RouteDetailScreen(
+          routeId: int.parse(state.pathParameters['id']!),
         ),
       ),
       GoRoute(path: '/', redirect: (context, state) => '/home'),

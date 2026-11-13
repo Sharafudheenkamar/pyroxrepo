@@ -267,20 +267,81 @@ substitution); re-run `adb reverse tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 8 -- Collection and route planning
 
--   [ ] CollectionRequest/Assignment/Vehicle/Route/StatusEvent/Batch
-        models + state machine with tests.
--   [ ] DBSCAN clustering with haversine/geodesic distance (not raw
-        lat/lon Euclidean).
--   [ ] Conventional route baseline (nearest-neighbour / documented
+-   [x] CollectionRequest/Assignment/Vehicle/Route/StatusEvent/Batch
+        models + state machine with tests -- `apps/collection/`
+        (migration `0001_initial`): consent-gated
+        `CollectionRequest` (`location_consent` required before any
+        coordinates persist; `estimated_weight_provenance`), immutable
+        `StatusEvent` timeline, append-only `Assignment` (partial
+        unique one-active-per-request), `Vehicle`, `ClusteringRun` +
+        `Batch`, `Route` + `RouteStop` (unique sequence per route) +
+        immutable `RouteAuditEvent`; owner-only transitions via
+        `COLLECTOR_TRANSITIONS` (assigned -> in_progress -> completed
+        for the actively-assigned collector) and dispatcher
+        transitions (administrator/plant_manager) for
+        scheduling/assignment; non-owner detail = **404** (no leak).
+-   [x] DBSCAN clustering with haversine/geodesic distance (not raw
+        lat/lon Euclidean) -- `apps/collection/clustering.py`: sklearn
+        DBSCAN with `metric='haversine'`, `algorithm='ball_tree'`,
+        `eps` converted from metres to radians (EPSG:6371008.8 m mean
+        earth radius); excluded/no-location rows counted honestly,
+        noise kept separate; algorithm recorded as
+        `dbscan-haversine-v1`.
+-   [x] Conventional route baseline (nearest-neighbour / documented
         heuristic; OSRM if configured) with capacity/time-window
-        constraints.
--   [ ] Collector assignment APIs + Flutter task list/detail/route map.
--   [ ] Manual override + route audit records.
--   [ ] **[H]** GNN/DRL only labelled experimental if ever added;
-        baseline never described as GNN/DRL.
+        constraints -- `apps/collection/routing.py`:
+        `nearest-neighbour-haversine-v1` over great-circle distances,
+        rule-derived travel/service/arrival times from the recorded
+        assumptions (speed, service seconds, start hour), capacity
+        check against vehicle kg limits using **user-entered
+        estimates** (labelled as such, never a measurement), time
+        window `window_ok` per stop, `violations[]` + `feasible`
+        computed server-side; assumptions payload served with every
+        route (origin source, metric, solver label).
+-   [x] Collector assignment APIs + Flutter task list/detail/route map
+        -- API: `POST /collection-requests/{id}/assign/` (dispatcher
+        only, sets active collector + `assigned` state), `GET
+        /collectors/`; collection list/detail/transition/events
+        endpoints with owner+role enforcement. Flutter:
+        `mobile/lib/features/collection/` -- request list (own rows
+        only via API scope), create form (consent toggle + GPS capture
+        only sent when consented), request detail (immutable status
+        timeline, role-gated transition buttons), route list (dispatcher
+        plan action), route detail with zero-dependency `CustomPaint`
+        schematic of the stop order; routes `/collection`,
+        `/collection/new`, `/collection/:id`, `/routes`, `/routes/:id`
+        registered + home entry points.
+-   [x] Manual override + route audit records -- `POST
+        /routes/{id}/override/` (dispatcher only): reorders
+        `stop_request_ids` via a two-phase sequence update (temp range
+        1_000_000+ avoids `unique_sequence_per_route` IntegrityError),
+        recomputes geometry/feasibility, appends immutable
+        `RouteAuditEvent` (`manual_reorder` with before/after orders);
+        route detail serves `audit_events`.
+-   [x] **[H]** GNN/DRL only labelled experimental if ever added;
+        baseline never described as GNN/DRL -- the solver label served
+        in `assumptions.label` reads "Conventional nearest-neighbour
+        heuristic over haversine distances (baseline -- NOT GNN/DRL
+        optimisation)"; no GNN/DRL code exists and none is claimed.
 
 **Acceptance:** assignment/status workflow tests pass; a route is
-generated from real persisted requests.
+generated from real persisted requests -- **MET**: 70 new tests in
+`backend/tests/test_collection.py` (282 backend total OK, 72 ML OK);
+42 Flutter tests OK + `flutter analyze` clean (9 new collection
+flows). Live smoke on 127.0.0.1:8010: **44/44 checks PASS** --
+consent-gated creates (400 `consent_required` without consent), citizen
+scoping, dispatcher scheduling, owner cancel rules (403 after
+scheduled), immutable events timeline, clustering run
+(`eligible=2`, `batches=1`, `dbscan-haversine-v1`, citizen **403**),
+route plan **201** (`nearest-neighbour-haversine-v1`, label contains
+"NOT GNN/DRL", 2 ordered stops, feasibility + assumptions served),
+collector route scoping + plan **403**, override **200** with
+`manual_reorder` audit, assignment + collector progression
+(A: assigned -> in_progress -> completed), route **auto-completed**
+derived from request states, citizen route detail **404**.
+Physical-device smoke: **BLOCKED (deferred)** -- `RZCT402G2WT` not on
+USB this session (no emulator substitution); re-run
+`adb reverse tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 9 -- Plant management and recommendations
 

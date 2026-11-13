@@ -1,14 +1,17 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-7 complete (backend foundation on
+**Repository status:** Phases 0-8 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
 unavailable states and a persisted classification API; Random Forest
 suitability pipeline with honest `not_trained` state and labelled rule
 fallback; classification history, immutable corrections, review queue,
-versioned dataset export and a real-data statistics dashboard); Phase 8
-(collection and route management) next.\
+versioned dataset export and a real-data statistics dashboard;
+collection requests with consent-gated location, state machine,
+assignment, haversine DBSCAN clustering and an honestly-labelled
+nearest-neighbour route baseline with audited manual override); Phase 9
+(plant management and recommendations) next.\
 **Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -37,7 +40,12 @@ documentation.
     user-scoped history, immutable correction events + review queue,
     versioned reviewed-dataset export, live analytics APIs + Flutter
     dashboard; physical-device smoke deferred -- device off USB).
--   [ ] Phase 8 collection and route management.
+-   [x] Phase 8 collection and route management (consent-gated requests
+    + state machine + immutable events, assignment, haversine DBSCAN
+    clustering, nearest-neighbour route baseline with capacity/
+    time-window violations and audited manual override, Flutter
+    list/detail/route screens; physical-device smoke deferred -- device
+    off USB).
 -   [ ] Phase 9 plant management and recommendations.
 -   [ ] Phase 10 XGBoost, EcoCredits and TFT forecasting.
 -   [ ] Phase 11 hardening and deployment.
@@ -181,9 +189,30 @@ tcp:8010` + install on re-plug; no emulator substitution).
 
 ### Phase 8 -- Collection and routes
 
-**Status:** NOT STARTED - \[ \] Collection requests. - \[ \]
-Collector/vehicle assignment. - \[ \] DBSCAN clustering. - \[ \] Route
-baseline and map. - \[ \] Status tracking and tests.
+**Status:** DONE (2026-11-13) - \[x\] Collection requests
+(`CollectionRequest` consent-gated location: coordinates only persist
+with `location_consent`, 400 `consent_required` otherwise; priority +
+time windows + user-entered weight with `estimated_weight_provenance`;
+citizen list scoped to own rows, non-owner detail 404). - \[x]
+Collector/vehicle assignment (`Vehicle`; append-only `Assignment` with
+partial unique one-active-per-request; dispatcher-only `assign/`
+endpoint; `active_collector` served on detail). - \[x] DBSCAN
+clustering (`ClusteringRun`+`Batch`; sklearn DBSCAN
+`metric='haversine'`+`algorithm='ball_tree'`, eps metres -> radians
+over 6371008.8 m; honest eligible/excluded/noise/batch counts;
+algorithm `dbscan-haversine-v1`; dispatcher-only). - \[x] Route
+baseline and map (`Route`+`RouteStop` unique sequence;
+`nearest-neighbour-haversine-v1` with rule-derived travel/service/
+arrival times, capacity check on user-entered estimates + time-window
+`window_ok`, server-computed `violations[]`/`feasible`, full
+`assumptions` payload labelled "baseline -- NOT GNN/DRL optimisation";
+manual `override/` does a two-phase sequence update + appends immutable
+`RouteAuditEvent`; Flutter `/routes/:id` zero-dependency CustomPaint
+schematic). - \[x] Status tracking and tests (immutable `StatusEvent`
+timeline; owner/dispatcher/collector transition matrix enforced
+server-side via `COLLECTOR_TRANSITIONS`; route status derived from
+request states; 70 tests in `test_collection.py`, 282 backend total,
+42 Flutter with 9 new collection flows, 44-check live smoke).
 
 ### Phase 9 -- Plants
 
@@ -801,6 +830,71 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     models + state machine, DBSCAN with geodesic distance, route
     baseline, assignment APIs + Flutter task list/map, manual
     overrides).
+
+### 2026-11-13 -- Phase 8: Collection and route planning
+
+-   **Phase:** 8 (collection requests + state machine, assignment,
+    haversine DBSCAN clustering, nearest-neighbour route baseline with
+    audited manual override, Flutter list/detail/route screens) --
+    DONE (physical-device smoke deferred: device off USB all session --
+    never faked).
+-   **Files created/changed:** backend: new `apps/collection/`
+    (`__init__`, `apps`, `models`, `clustering`, `routing`,
+    `services`, `serializers`, `views`, `urls`, migration
+    `0001_initial` applied) + `config/settings.py` (`COLLECTION_*`
+    constants, INSTALLED_APPS) + `config/urls.py` wired; tests
+    `backend/tests/test_collection.py` (70); scikit-learn==1.9.1 added
+    to `requirements/requirements.txt`. Flutter: new
+    `mobile/lib/features/collection/` (`collection_models.dart`,
+    `collection_repository.dart`, `collection_controller.dart`,
+    `collection_list_screen.dart`, `request_form_screen.dart`,
+    `request_detail_screen.dart`, `route_list_screen.dart`,
+    `route_detail_screen.dart`); routes registered in
+    `mobile/lib/app/router.dart` (`/collection`, `/collection/new`
+    before `/collection/:id`, `/routes`, `/routes/:id`); home-screen
+    entry buttons (`collectionEntry`, `routesEntry`); test
+    `mobile/test/features/collection_flow_test.dart` (9 flows). Docs:
+    `docs/IMPLEMENTATION_CHECKLIST.md` Phase 8 -> \[x\], `CHANGELOG.md`
+    Phase 8 entry, this file.
+-   **Tests:** `python manage.py test --noinput` -> **282 tests OK
+    (exit 0)** (212 existing + 70 new: consent gating incl. 400
+    `consent_required`, owner/dispatcher/collector transition matrix,
+    non-owner 404, assignment partial-unique + role gates, haversine
+    clustering counts/determinism, solver determinism + capacity/
+    time-window violations + assumptions payload, override audit
+    immutability, collector scoping, derived route completion).
+    `manage.py check` -> no issues. ML `unittest discover` -> **72
+    tests OK**. `flutter analyze` -> **No issues found**; `flutter
+    test` -> **42 tests OK** (33 existing + 9 new). Live smoke
+    `phase8_smoke.ps1` on 127.0.0.1:8010 -> **44/44 PASS** (logins,
+    consent-gated creates, scoping, scheduling, cancel rules,
+    timeline, clustering `eligible=2 batches=1 dbscan-haversine-v1`,
+    plan 201 with "NOT GNN/DRL" label + 94.0 m + feasible, collector
+    scoping + plan 403, override 200 + `manual_reorder` audit,
+    assignment + progression, route auto-completed, citizen route
+    detail 404).
+-   **Blockers/assumptions:** Physical-device smoke **BLOCKED, not
+    PASS** -- `RZCT402G2WT` off USB all session; no emulator
+    substitution. Re-run `adb reverse tcp:8010 tcp:8010` + install on
+    re-plug. Real PyroX YOLO training still BLOCKED on annotated
+    dataset; real RF training BLOCKED on reviewed ground-truth CSV.
+    Learned this phase: (1) PowerShell curl.exe native arg passing
+    strips embedded double quotes -- write JSON bodies to temp files
+    and use `--data-binary @file` (the smoke script now does this
+    automatically); (2) `RouteStop` reorder needs a **two-phase
+    sequence update** (temp range 1_000_000+) or the
+    `unique_sequence_per_route` constraint raises IntegrityError on
+    the swap; (3) Riverpod 3 auto-retry keeps `hasError` true while
+    `isLoading` is true -- all four new screens check `hasError`
+    BEFORE `isLoading` (same dashboard lesson); (4) Django-layer
+    `ValidationError` dict values must be `str`/`ValidationError`
+    instances, not plain nested dicts (DRF-only shape); (5) dev smoke
+    collector account created: `collector.smoke@example.com`
+    (pk=6, role=collector).
+-   **Next task:** Phase 9 -- plant management and recommendations
+    (plant profiles, accepted-material rules, capacity/availability,
+    explainable recommendation service, FAISS assessment only if
+    justified).
 
 ## Required update format for future sessions
 
