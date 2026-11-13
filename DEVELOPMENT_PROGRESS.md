@@ -1,10 +1,10 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-2 complete (backend foundation on
-PostgreSQL; Flutter foundation running on a physical Android device);
-Phase 3 (waste reporting) next.\
-**Last updated:** 2026-11-12\
+**Repository status:** Phases 0-3 complete (backend foundation on
+PostgreSQL; Flutter foundation + waste reporting running on a physical
+Android device); Phase 4 (YOLOv11 pipeline) next.\
+**Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
 documentation.
@@ -18,7 +18,7 @@ documentation.
     OpenCode.
 -   [x] Phase 1 Django backend foundation.
 -   [x] Phase 2 Flutter foundation.
--   [ ] Phase 3 waste reporting.
+-   [x] Phase 3 waste reporting.
 -   [ ] Phase 4 YOLOv11 dataset/training/inference pipeline.
 -   [ ] Phase 5 OCR and hybrid decision engine.
 -   [ ] Phase 6 Random Forest recyclability pipeline.
@@ -62,9 +62,22 @@ widget/unit tests, `flutter analyze` clean, `dart format` clean).
 
 ### Phase 3 -- Waste reporting
 
-**Status:** NOT STARTED - \[ \] Report/image models. - \[ \] Secure
-upload. - \[ \] Report APIs. - \[ \] Flutter report flow. - \[ \]
-Integration tests.
+**Status:** DONE (2026-11-13) - \[x\] Report/image models
+(`WasteCategory`, `WasteReport`, `ReportImage`,
+`BinRecommendationRule`, migrations 0001 + seeded categories 0002). -
+\[x\] Secure upload (10 MB limit, Pillow sniffing/decode validation,
+JPEG/PNG/WebP only, SHA-256, private storage behind access-controlled
+image content endpoint; decisions D-016/D-017). - \[x\] Report APIs
+(list/create/retrieve/patch/delete, status transitions, filters,
+ownership + IDOR protection, consent-gated location, weight
+provenance). - \[x\] Flutter report flow (form with camera/gallery +
+preview, GPS consent switch, weight/unit/source, multipart submit;
+list and detail screens with authenticated image bytes; home entry
+points). - \[x\] Tests: 39 backend (`test_waste_reports.py`) + 7
+Flutter flow tests; `python manage.py test` 68 OK, `flutter test`
+29/29, `flutter analyze` clean, `dart format` clean. - \[x\]
+Physical-device smoke: submit photo report from Samsung SM_A336E,
+verified `POST /api/v1/waste-reports/ 201` and stored media file.
 
 ### Phase 4 -- YOLOv11
 
@@ -292,6 +305,89 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     report form (camera/gallery, preview, consent, weight+unit,
     submit) and list/detail screens; then run `python manage.py test`
     and `flutter test` and record results here.
+
+### 2026-11-13 -- Phase 3: waste reporting
+
+-   **Phase:** 3 (Waste reporting) -- DONE.
+-   **Files created/changed:** `backend/apps/waste/` (`models.py`,
+    `services.py`, `serializers.py`, `views.py`, `urls.py`,
+    `admin.py`, `migrations/0001_initial.py`,
+    `migrations/0002_seed_categories.py`),
+    `backend/tests/test_waste_reports.py`, `backend/config/settings.py`
+    (`MEDIA_ROOT`, `MAX_UPLOAD_SIZE`), `backend/requirements/`
+    (`Pillow==13.0.0`), `mobile/lib/core/media/media_picker.dart`,
+    `mobile/lib/core/location/location_service.dart`,
+    `mobile/lib/features/reports/` (models, repository, controllers,
+    form/list/detail screens), `mobile/lib/app/router.dart` (routes),
+    `mobile/lib/features/home/home_screen.dart` (entry points),
+    `mobile/lib/main.dart` (providers),
+    `mobile/android/app/src/main/AndroidManifest.xml` (location
+    permissions), `mobile/pubspec.yaml` (`image_picker`,
+    `geolocator`, `http_parser`), `mobile/test/features/
+    reports_flow_test.dart`, `mobile/test/helpers/fake_adapter.dart`
+    (multipart capture), `docs/DECISIONS.md` (D-016, D-017),
+    `docs/IMPLEMENTATION_CHECKLIST.md`, `CHANGELOG.md`,
+    `DEVELOPMENT_PROGRESS.md` (this update).
+-   **Implementation summary:** Django `waste` app with
+    `WasteCategory`/`WasteReport`/`ReportImage`/
+    `BinRecommendationRule` models, report state machine
+    (`submitted -> under_review -> resolved|rejected`), weight
+    provenance triple (`weight_value`/`weight_unit`/`weight_source`
+    -> `weight_kg`), consent-gated lat/lng as decimals (D-017), 7
+    resin categories seeded by data migration; upload pipeline with
+    10 MB limit + Pillow content sniffing (JPEG/PNG/WebP only,
+    error codes `file_too_large`/`invalid_image`/
+    `unsupported_format`/`image_too_large`), SHA-256 checksums,
+    private storage served only via the access-controlled
+    `/waste-reports/{id}/images/{pk}/content/` endpoint (D-016, no
+    raw paths); report APIs with IDOR protection (citizens own-only,
+    staff all, 404 on invisible detail), status transitions, filters,
+    pagination; Flutter report form (camera/gallery preview, GPS
+    consent switch, weight+unit+source, multipart submit) plus list
+    and detail screens with authenticated image bytes, router routes
+    and home-screen entry points.
+-   **Tests/commands executed (actual results):**
+    -   `python manage.py test` -> **68 tests OK, exit 0** (39 new
+        in `test_waste_reports.py`: upload validation for bad MIME,
+        oversize, corrupt file; ownership/IDOR permissions; report
+        lifecycle; consent/provenance).
+    -   `flutter analyze` -> **"No issues found!" (ran in 71.9s),
+        exit 0**.
+    -   `flutter test` -> **"All tests passed!" 29 tests, exit 0**
+        (7 new flow tests in `reports_flow_test.dart`).
+    -   `dart format --set-exit-if-changed lib test` -> applied 7
+        files, second run **exit 0 (0 changed)**.
+    -   Fixed real product bug found by tests: report form submit
+        button stayed disabled forever after a server-side validation
+        error (error path never reset `_submitting`).
+    -   Fixed real device bug found by smoke run: DRF `DecimalField`
+        values serialize as JSON **strings** (`"2.500"`), so
+        `WasteReport.fromJson` threw `type 'String' is not a subtype
+        of type 'num?'` on device after a successful `201`; added a
+        tolerant `_toDouble()` helper (accepts num or String) for
+        `weight_value`/`weight_kg`/`latitude`/`longitude`/
+        `location_accuracy_m`; `reports_flow_test.dart` fixture
+        updated to the real API format (decimal strings); re-verified
+        analyze clean, 29/29 tests, format stable.
+    -   Physical-device smoke on Samsung SM-A336E (serial
+        `RZCT402G2WT`, API 36): `adb reverse tcp:8010 tcp:8010` +
+        `flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8010`
+        -- **PASSED end-to-end**: report created from device (photo +
+        GPS) -> Django `POST /api/v1/waste-reports/ 201`, image stored
+        `backend/media/reports/1/07e50ec58eef4ca1ad58f7640b19c413.png`
+        (1,498,734 bytes), GPS 11.26550/75.78734 (+/-14 m); fresh
+        login as `smoke.device2` -> home "Welcome, Device Smoke";
+        "My reports" list renders the report ("Submitted - 2026-11-13
+        - 2.5 kg (entered by reporter)") proving the decimal-string
+        fix; detail screen shows the photo via the authenticated image
+        endpoint, weight provenance, location and timestamps.
+-   **Blockers/assumptions:** Docker unavailable (D-014 dev cluster
+    on port 5440 used); emulator screencap broken (physical device
+    used per requirement); PostGIS unavailable -> decimals (D-017).
+-   **Next task:** Phase 4 -- YOLOv11 dataset/training pipeline
+    (dataset guide + taxonomy, validation script, train/eval scripts
+    with recorded config/seed/versions; no training without a valid
+    dataset).
 
 ## Required update format for future sessions
 

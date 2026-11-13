@@ -125,6 +125,36 @@ stack.
     project (`php -S 127.0.0.1:8000`); binding both caused request
     routing ambiguity on Windows.
 
+### D-016: Image upload validation and private media
+
+-   Decision: Enforce `MAX_UPLOAD_SIZE` (default 10 MB) plus Pillow
+    content-sniffing/decode validation on every uploaded report image.
+    Accepted formats: JPEG, PNG, WebP only. Error codes:
+    `file_too_large`, `invalid_image`, `unsupported_format`,
+    `image_too_large`.
+-   Storage: files go under `MEDIA_ROOT/reports/` via a fresh
+    `FileSystemStorage()` per operation (Django's `default_storage`
+    caches `MEDIA_ROOT` at import time, so tests could not otherwise
+    override it). Images are never exposed as raw paths; clients fetch
+    them only through the access-controlled endpoint
+    `/api/v1/waste-reports/{id}/images/{image_pk}/content/`
+    (namespace `waste:`), which enforces the same ownership rules as
+    the report itself.
+-   Constraint: Revisit if direct-to-object-storage uploads are
+    needed; then keep the same validation in a pre-sign pipeline.
+
+### D-017: Decimal lat/lng instead of PostGIS
+
+-   Decision: Store report coordinates as `DecimalField` lat/lng
+    (plus optional accuracy) instead of a PostGIS `PointField`.
+-   Reason: PostGIS is not available in the dev environment (no
+    Docker; project-local cluster without PostGIS extension), and
+    Phase 3 needs only persistence + ownership checks, not spatial
+    queries. Decimal avoids float drift while remaining portable.
+-   Constraint: If Phase 8/9 needs radius queries or route geometry,
+    add PostGIS then (documented as a migration decision) or use
+    haversine in Python for small data volumes.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.

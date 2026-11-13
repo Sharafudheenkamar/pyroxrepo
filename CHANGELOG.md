@@ -18,6 +18,60 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-13\] Phase 3 -- Waste reporting
+
+### Added
+
+-   `backend/apps/waste/`: WasteCategory/WasteReport/ReportImage/
+    BinRecommendationRule models, report lifecycle state machine
+    (`submitted -> under_review -> resolved|rejected`), weight
+    provenance triple (`weight_value`/`weight_unit`/`weight_source`
+    -> computed `weight_kg`), consent-gated location fields, 7 resin
+    categories seeded by data migration.
+-   Image upload pipeline: 10 MB limit + Pillow content-sniffing
+    validation (JPEG/PNG/WebP only; codes `file_too_large`,
+    `invalid_image`, `unsupported_format`, `image_too_large`),
+    SHA-256 checksums, private storage served only through the
+    access-controlled `/waste-reports/{id}/images/{pk}/content/`
+    endpoint (no raw paths anywhere).
+-   Report APIs under `/api/v1/waste-reports/` with IDOR protection
+    (citizens see only their own, staff see all, 404 on invisible
+    detail, owner-only edit/delete, admin any), status-transition
+    endpoint, filters, pagination.
+-   Flutter waste-reporting feature: report form (camera/gallery via
+    `image_picker`, GPS consent switch + capture via `geolocator`,
+    weight+unit+source, multipart submit), report list and detail
+    screens with authenticated image bytes
+    (`reportImageBytesProvider`), router routes and home-screen
+    entry points.
+-   Tests: 39 backend tests (`backend/tests/test_waste_reports.py`)
+    and 7 Flutter flow tests (`mobile/test/features/
+    reports_flow_test.dart`) -- 68 backend + 29 mobile total, all
+    passing.
+
+### Fixed
+
+-   Report form submit button stayed disabled (spinner) forever after
+    a server-side validation error; the error path now resets
+    `_submitting`.
+-   DRF `DecimalField` values serialize as JSON strings (`"2.500"`),
+    which crashed `WasteReport.fromJson` on device (`type 'String' is
+    not a subtype of type 'num?'`) after a successful `201`; parsing
+    now uses a tolerant `_toDouble()` helper for
+    `weight_value`/`weight_kg`/`latitude`/`longitude`/
+    `location_accuracy_m`, and the test fixture matches the real API
+    format.
+
+### Verified
+
+-   Physical-device smoke on Samsung SM-A336E (API 36): report
+    created from device (photo + GPS) -> `POST /api/v1/waste-reports/
+    201` with the image stored under `backend/media/reports/1/`;
+    fresh login, "My reports" list rendered the report with
+    `2.5 kg (entered by reporter)`, and the detail screen showed the
+    photo through the authenticated image endpoint, weight
+    provenance, location (11.26550, 75.78734) and timestamps.
+
 ## \[2026-11-12\] Phase 2 -- Flutter foundation
 
 ### Added

@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "corsheaders",
     # PyroX apps
     "apps.accounts",
+    "apps.waste",
 ]
 
 MIDDLEWARE = [
@@ -116,6 +117,12 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = REPO_ROOT / env("MEDIA_ROOT", default="backend/media")
+
+# --- Uploads ---
+# Maximum single image upload accepted by the waste-report API
+# (docs/DECISIONS.md D-016). Validation also sniffs and decodes the
+# bytes with Pillow; size alone is never trusted.
+MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

@@ -62,16 +62,16 @@ pass.
 
 ## Phase 3 -- Waste reporting
 
--   [ ] Models: WasteCategory, WasteReport, ReportImage,
+-   [x] Models: WasteCategory, WasteReport, ReportImage,
         BinRecommendationRule (+ migrations).
--   [ ] Private media storage; MIME/size/decode validation; access
+-   [x] Private media storage; MIME/size/decode validation; access
         control on image URLs (no raw filesystem paths exposed).
--   [ ] Report CRUD APIs with ownership checks (no IDOR).
--   [ ] Location collected only with consent flag; weight source
+-   [x] Report CRUD APIs with ownership checks (no IDOR).
+-   [x] Location collected only with consent flag; weight source
         recorded (user_entered / scale_measured / unknown).
--   [ ] Flutter report form: camera/gallery, preview, location consent,
+-   [x] Flutter report form: camera/gallery, preview, location consent,
         weight+unit, submit; report list/detail.
--   [ ] Tests: upload validation (bad MIME, oversize, corrupt file),
+-   [x] Tests: upload validation (bad MIME, oversize, corrupt file),
         ownership permissions, report lifecycle.
 
 **Acceptance:** report + image persisted, visible only to authorized

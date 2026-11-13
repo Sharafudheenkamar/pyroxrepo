@@ -18,4 +18,5 @@ urlpatterns = [
         name="swagger-ui",
     ),
     path("api/v1/", include("apps.accounts.urls")),
+    path("api/v1/", include("apps.waste.urls")),
 ]

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/widgets/state_views.dart';
 import '../auth/auth_controller.dart';
@@ -116,6 +117,18 @@ class _ProfileView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: () => context.push('/reports/new'),
+                icon: const Icon(Icons.add_a_photo),
+                label: const Text('Report waste'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/reports'),
+                icon: const Icon(Icons.list_alt),
+                label: const Text('My reports'),
+              ),
+              const SizedBox(height: 24),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -128,10 +141,11 @@ class _ProfileView extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Waste reporting, AI classification results and '
-                        'collection tracking arrive in the next phases. '
-                        'This screen only shows data fetched from your '
-                        'account.',
+                        'Waste reporting is live: submit a photo report '
+                        'with optional weight and location, then track '
+                        'its status from "My reports". AI classification '
+                        'results arrive in the next phase and will be '
+                        'clearly labelled with their model version.',
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const Divider(height: 24),

@@ -7,6 +7,9 @@ import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/auth/splash_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/reports/report_detail_screen.dart';
+import '../features/reports/report_form_screen.dart';
+import '../features/reports/report_list_screen.dart';
 
 /// Application router with auth guards.
 ///
@@ -27,6 +30,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RegisterScreen(),
       ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+      // Waste reporting (Phase 3). `/reports/new` must be registered
+      // before `/reports/:id` so the literal wins the match.
+      GoRoute(
+        path: '/reports',
+        builder: (context, state) => const ReportListScreen(),
+      ),
+      GoRoute(
+        path: '/reports/new',
+        builder: (context, state) => const ReportFormScreen(),
+      ),
+      GoRoute(
+        path: '/reports/:id',
+        builder: (context, state) => ReportDetailScreen(
+          reportId: int.parse(state.pathParameters['id']!),
+        ),
+      ),
       GoRoute(path: '/', redirect: (context, state) => '/home'),
     ],
     redirect: (context, state) {
