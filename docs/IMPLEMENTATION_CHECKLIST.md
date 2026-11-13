@@ -201,19 +201,69 @@ with `details.{field}.{code,message}`, anonymous `401`, unknown polymer
 
 ## Phase 7 -- History, corrections and dashboard
 
--   [ ] Classification history persistence + API (user-scoped).
--   [ ] Immutable ManualCorrection/ReviewEvent; original result never
-        overwritten (test proves immutability).
--   [ ] Reviewed-dataset export (versioned) admin workflow.
--   [ ] Review queue API for admins.
--   [ ] Dashboard summary/trends endpoints aggregating real DB data with
-        measured vs estimated weight separated.
--   [ ] Flutter dashboard charts consume those endpoints with
-        loading/empty/error states.
--   [ ] **[H]** zero hardcoded chart data.
+-   [x] Classification history persistence + API (user-scoped) --
+        `GET /api/v1/classifications/` (paginated, compact rows) with
+        `date_from`/`date_to`/`predicted_category`/`evidence_status`/
+        `needs_human_review` filters; owner-scoped visibility unchanged
+        (intruder -> 404, staff see all).
+-   [x] Immutable ManualCorrection/ReviewEvent; original result never
+        overwritten -- `ClassificationCorrection` (migration
+        `0002`; `save()` raises on update, API exposes only POST ->
+        PUT/PATCH/DELETE = **405**; `original_category` snapshotted at
+        review time; job row + `decision` JSON byte-identical before
+        and after -- asserted in `test_corrections.py` three ways:
+        model-level, method-level, field-level). Corrections surface as
+        DERIVED `corrected_category`/`correction_count` only.
+-   [x] Reviewed-dataset export (versioned) admin workflow --
+        `manage.py export_reviewed_dataset` (timestamped CSV +
+        `.meta.json` with sha256/row-id ranges/source table;
+        refuses with **0 rows** reviewed; `--dry-run` writes nothing;
+        documented as object-class labels, NOT RF polymer ground
+        truth).
+-   [x] Review queue API for admins -- `GET
+        /api/v1/classifications/review-queue/` (`needs_human_review`
+        AND unreviewed, oldest first; reviewer roles =
+        administrator + plant_manager, others **403**; correction POST
+        same role gate).
+-   [x] Dashboard summary/trends endpoints aggregating real DB data
+        with measured vs estimated weight separated --
+        `apps/analytics` (stateless, no models): `GET
+        /api/v1/analytics/summary/` (counts by status/category/
+        evidence/unknown/corrections + weights split by
+        `scale_measured`/`user_entered`/`unknown` with provenance note,
+        optional ISO date range) and `GET /analytics/trends/?days=`
+        (zero-filled daily series, 1..366 validated).
+-   [x] Flutter dashboard charts consume those endpoints with
+        loading/empty/error states -- `mobile/lib/features/dashboard/`
+        (`/dashboard` route from home): summary + trends with full
+        loading / empty / error+retry states plus per-section loading/
+        error for the chart window, zero-dependency bar chart and
+        horizontal breakdown bars, 7/14/30-day switcher that requests
+        the exact window, weight provenance rows kept separate.
+-   [x] **[H]** zero hardcoded chart data -- every figure is parsed
+        from the API response with NO fallback/default values (missing
+        fields throw -> error state), the integrity footer renders the
+        server's `integrity.hardcoded_values: false` flag, and widget
+        tests assert that every rendered number equals what the fake
+        backend served.
 
 **Acceptance:** corrections immutability test passes; dashboard shows
-numbers matching seeded DB fixtures.
+numbers matching seeded DB fixtures -- **MET**: 212 backend tests OK
+(39 new in `test_corrections.py`/`test_analytics_api.py` incl. model
+refusal + 405s + field-identical original + hand-computed fixture
+aggregations) + 33 Flutter tests OK (4 new dashboard flows: loading ->
+API numbers, window switching, empty state, error + retry);
+`flutter analyze` clean. Live smoke: queue 1 -> correction **201**
+(`original_category` snapshot) -> detail `predicted=unknown
+corrected=plastic_bottle corrections=1` with `decision` untouched ->
+queue 0; PUT **405**; citizen queue **403**; `analytics/summary 200`
+with hand-checked numbers (1 report, 2.5 kg `user_entered`,
+1 classification, 1 correction, `hardcoded_values: false`);
+`trends?days=7` zero-filled; anon **401**; export exit 0 ->
+`reviewed_corrections_20261113T153941795785.{csv,meta.json}` (sha256
+`bf3f3248...f70673`, git-ignored). Physical-device smoke: **BLOCKED
+(deferred)** -- `RZCT402G2WT` not on USB this session (no emulator
+substitution); re-run `adb reverse tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 8 -- Collection and route planning
 

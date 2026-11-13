@@ -6,6 +6,7 @@ import '../features/auth/auth_controller.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/auth/splash_screen.dart';
+import '../features/dashboard/dashboard_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/reports/report_detail_screen.dart';
 import '../features/reports/report_form_screen.dart';
@@ -30,6 +31,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RegisterScreen(),
       ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+      // Statistics dashboard (Phase 7): live database aggregates only.
+      GoRoute(
+        path: '/dashboard',
+        builder: (context, state) => const DashboardScreen(),
+      ),
       // Waste reporting (Phase 3). `/reports/new` must be registered
       // before `/reports/:id` so the literal wins the match.
       GoRoute(

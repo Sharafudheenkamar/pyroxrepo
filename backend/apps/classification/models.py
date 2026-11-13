@@ -6,6 +6,7 @@ decision exactly as computed, so results are reproducible and Phase 7
 can build immutable corrections on top of them.
 """
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -17,6 +18,22 @@ class EvidenceStatus(models.TextChoices):
     INCOMPLETE = "incomplete"
     NO_DETECTION = "no_detection"
     MANUAL_REVIEW = "manual_review"
+
+
+class CorrectionCategory(models.TextChoices):
+    """Correctable object classes (Phase 4 object-only class map).
+
+    A human reviewer corrects the OBJECT class; polymer-level
+    ground truth for the Random Forest is annotated separately through
+    the Phase 6 CSV workflow.
+    """
+
+    PLASTIC_BOTTLE = "plastic_bottle", "Plastic bottle"
+    PLASTIC_CONTAINER = "plastic_container", "Plastic container"
+    PLASTIC_BAG_FILM = "plastic_bag_film", "Plastic bag/film"
+    PLASTIC_CUP_TRAY = "plastic_cup_tray", "Plastic cup/tray"
+    OTHER_PLASTIC_OBJECT = "other_plastic_object", "Other plastic object"
+    NON_PLASTIC_UNKNOWN = "non_plastic_unknown", "Non-plastic / unknown"
 
 
 class ClassificationJob(models.Model):
@@ -88,4 +105,58 @@ class ClassificationJob(models.Model):
         return (
             f"ClassificationJob #{self.pk} user={self.user_id} "
             f"{self.predicted_category} ({self.evidence_status})"
+        )
+
+
+class ClassificationCorrection(models.Model):
+    """Immutable review event correcting a classification (section 5.9).
+
+    The original AI result (``ClassificationJob.decision`` and the
+    query columns) is NEVER overwritten: a correction is a separate
+    event snapshotting what was originally predicted, what a human
+    reviewer corrected it to, who, why and when. Updates are rejected in
+    ``save()``; there is no API write path other than create, and no
+    PATCH/PUT route exists. Deletion is deliberately left to documented
+    retention/erasure workflows (section 5.9), not to this API.
+    """
+
+    job = models.ForeignKey(
+        ClassificationJob,
+        on_delete=models.CASCADE,
+        related_name="corrections",
+    )
+    original_category = models.CharField(
+        max_length=64,
+        help_text="Snapshot of the job's predicted_category at review "
+        "time; never rewritten.",
+    )
+    corrected_category = models.CharField(
+        max_length=64, choices=CorrectionCategory.choices
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="classification_corrections",
+    )
+    reason = models.TextField(help_text="Why the correction was made.")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["job", "-created_at"]),
+        ]
+
+    def save(self, *args, **kwargs) -> None:
+        if not self._state.adding:
+            raise ValidationError(
+                "ClassificationCorrection events are immutable; create a "
+                "new correction instead of modifying an existing one."
+            )
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:  # pragma: no cover - admin convenience
+        return (
+            f"Correction #{self.pk} for job #{self.job_id}: "
+            f"{self.original_category} -> {self.corrected_category}"
         )

@@ -8,8 +8,9 @@ import '../auth/auth_controller.dart';
 /// Home dashboard (Phase 2 scope): shows the REAL signed-in profile
 /// fetched from `GET /api/v1/me/`.
 ///
-/// Statistics/charts arrive in Phase 7 and will consume real database
-/// aggregates -- no placeholder numbers are shown here by design.
+/// Statistics/charts live behind "Statistics dashboard" (Phase 7) and
+/// consume the real database aggregates from `/analytics/` -- no
+/// placeholder numbers are shown here by design.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -127,6 +128,12 @@ class _ProfileView extends StatelessWidget {
                 onPressed: () => context.push('/reports'),
                 icon: const Icon(Icons.list_alt),
                 label: const Text('My reports'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/dashboard'),
+                icon: const Icon(Icons.bar_chart),
+                label: const Text('Statistics dashboard'),
               ),
               const SizedBox(height: 24),
               Card(

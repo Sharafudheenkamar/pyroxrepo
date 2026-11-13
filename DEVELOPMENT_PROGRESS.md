@@ -1,12 +1,14 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-6 complete (backend foundation on
+**Repository status:** Phases 0-7 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
 unavailable states and a persisted classification API; Random Forest
 suitability pipeline with honest `not_trained` state and labelled rule
-fallback); Phase 7 (history, corrections and dashboard) next.\
+fallback; classification history, immutable corrections, review queue,
+versioned dataset export and a real-data statistics dashboard); Phase 8
+(collection and route management) next.\
 **Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -31,7 +33,10 @@ documentation.
 -   [x] Phase 6 Random Forest recyclability pipeline (schema/validator/
     train/eval scripts + stateless status/assess API; real RF training
     BLOCKED on reviewed ground-truth labels -- never faked).
--   [ ] Phase 7 history, corrections and dashboard.
+-   [x] Phase 7 history, corrections and dashboard (paginated
+    user-scoped history, immutable correction events + review queue,
+    versioned reviewed-dataset export, live analytics APIs + Flutter
+    dashboard; physical-device smoke deferred -- device off USB).
 -   [ ] Phase 8 collection and route management.
 -   [ ] Phase 9 plant management and recommendations.
 -   [ ] Phase 10 XGBoost, EcoCredits and TFT forecasting.
@@ -151,9 +156,28 @@ required; never faked).
 
 ### Phase 7 -- History and analytics
 
-**Status:** NOT STARTED - \[ \] Classification history. - \[ \]
-Immutable correction events. - \[ \] Reviewed dataset export. - \[ \]
-Real statistics APIs. - \[ \] Flutter dashboard.
+**Status:** DONE (2026-11-13) - \[x\] Classification history
+(`GET /classifications/` paginated, user-scoped, ISO date + category +
+evidence + review filters; compact list rows, full detail with derived
+`corrected_category`/`correction_count`). - \[x\] Immutable correction
+events (`ClassificationCorrection`: `original_category` snapshotted,
+`save()` refuses updates, API POST-only -> 405 on PUT/PATCH/DELETE,
+job row + `decision` never modified; reviewer roles enforced
+403). - \[x\] Review queue (`needs_human_review` AND unreviewed,
+oldest first, administrator/plant_manager only). - \[x\] Reviewed
+dataset export (`manage.py export_reviewed_dataset`: versioned
+timestamped CSV + `.meta.json` sha256, refuses with 0 rows,
+documented as object-class labels NOT RF ground truth). - \[x\] Real
+statistics APIs (`apps/analytics` stateless: `GET /analytics/summary/`
++ `GET /analytics/trends/?days=` live ORM aggregations, weights split
+by provenance, `integrity.hardcoded_values: false`). - \[x\] Flutter
+dashboard (`mobile/lib/features/dashboard/`, `/dashboard` route:
+loading/empty/error+retry, per-section chart states, zero-dependency
+bar charts, 7/14/30-day window switcher, no fallback parsing --
+malformed data shows the error state instead of a number). - \[ \]
+Physical-device smoke of the dashboard -- **BLOCKED: `RZCT402G2WT` off
+USB this session** (deferred honestly; re-run `adb reverse tcp:8010
+tcp:8010` + install on re-plug; no emulator substitution).
 
 ### Phase 8 -- Collection and routes
 
@@ -691,6 +715,92 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
 -   **Next task:** Phase 7 -- history, corrections and dashboard
     (classification history, immutable correction events, reviewed
     dataset export, real statistics APIs, Flutter dashboard).
+
+### 2026-11-13 -- Phase 7: History, corrections and dashboard
+
+-   **Phase:** 7 (history, corrections, reviewed-dataset export, real
+    statistics APIs + Flutter dashboard) -- DONE (physical-device
+    smoke deferred: device off USB all session -- never faked).
+-   **Files created/changed:** backend:
+    `apps/classification/models.py` (+`CorrectionCategory`,
+    +immutable `ClassificationCorrection`), migration
+    `0002_classificationcorrection` (applied), `serializers.py`
+    (list/detail/correction serializers with derived correction
+    fields), `views.py` (ListCreate history + filters,
+    correction list/create, review queue, `_reviewer_or_403`),
+    `urls.py`, `management/commands/export_reviewed_dataset.py`;
+    new `apps/analytics/` (`__init__`, `apps`, `services`, `views`,
+    `urls` -- stateless, no migrations); `config/settings.py` +
+    `config/urls.py` (analytics wired); tests
+    `tests/test_corrections.py` + `tests/test_analytics_api.py`.
+    Flutter: new `mobile/lib/features/dashboard/`
+    (`dashboard_models.dart`, `dashboard_repository.dart`,
+    `dashboard_controller.dart`, `dashboard_screen.dart`),
+    `lib/app/router.dart` (`/dashboard`),
+    `lib/features/home/home_screen.dart` (entry button), test
+    `test/features/dashboard_flow_test.dart`. Docs:
+    `docs/IMPLEMENTATION_CHECKLIST.md`, `CHANGELOG.md`,
+    `DEVELOPMENT_PROGRESS.md`.
+-   **Implementation summary:** corrections are separate immutable
+    review events (original prediction snapshotted at creation;
+    `save()` raises on update; API has no update route -> 405; job
+    row and `decision` JSON byte-identical after correction; derived
+    `corrected_category`/`correction_count` only on read
+    serializers); reviewer = administrator or plant_manager enforced
+    server-side (403 otherwise); review queue = flagged + unreviewed;
+    history paginated and user-scoped with ISO-date/category/evidence/
+    review filters; export command writes versioned CSV + `.meta.json`
+    (sha256, id ranges, "NOT Random Forest ground truth" note) and
+    refuses with zero reviewed rows; `apps/analytics` computes every
+    number live via ORM (`summary` + zero-filled `trends`, weights
+    never merged across `scale_measured`/`user_entered`/`unknown`,
+    `integrity.hardcoded_values: false`); Flutter dashboard parses the
+    payloads strictly (no defaults -> malformed data = error state),
+    renders stat cards, provenance-separated weight card, horizontal
+    breakdown bars, a zero-dependency dual-bar daily chart with
+    7/14/30-day switcher, integrity footer, and full loading/empty/
+    error+retry states.
+-   **Tests/commands executed (actual results):**
+    -   `python manage.py test` -> **212 tests OK, exit 0** (173
+        existing + 39 new: immutability at model/method/field level,
+        405s, byte-identical original decision, stacked corrections,
+        role gates, history scoping/filters/pagination, queue
+        membership + 403/401, export refusal/dry-run/determinism/
+        sha256, analytics numbers vs hand-computed fixtures).
+    -   `python manage.py check` -> **no issues, exit 0**; migration
+        `0002` applied to dev DB.
+    -   Live smoke (127.0.0.1:8010): queue 200 (1) -> citizen queue
+        **403** -> correction **201** with
+        `original_category: "unknown"` -> PUT **405** -> detail
+        `predicted=unknown corrected=plastic_bottle corrections=1`,
+        `decision.predicted_category` untouched -> queue **0**;
+        `analytics/summary 200` (1 report, 2.5 kg `user_entered`,
+        1 classification, 1 correction, `hardcoded_values: false`);
+        `analytics/trends?days=7 200` zero-filled (1/1 today); anon
+        **401**; `export_reviewed_dataset` exit 0 ->
+        `reviewed_corrections_20261113T153941795785.{csv,meta.json}`
+        (sha256 `bf3f32483761f5e0ed48908e05bef6db0720ee565c6e90e71c65f
+        f0194f70673`, git-ignored).
+    -   `flutter analyze` -> **No issues found**; `flutter test` ->
+        **33 tests OK** (29 existing + 4 new: loading -> API-traced
+        numbers, window switching sends the exact `days` query,
+        honest empty state, error state persists across riverpod
+        auto-retries then Retry recovers).
+-   **Blockers/assumptions:** Physical-device dashboard smoke
+    **BLOCKED, not PASS** -- `RZCT402G2WT` did not re-enumerate over
+    USB after the earlier adb kill-server; no emulator substitution
+    (per user preference for the physical device). Re-run `adb
+    reverse tcp:8010 tcp:8010` and install when re-plugged. Learned:
+    riverpod 3.5 (flutter_riverpod 3.5.0) **auto-retries failed
+    providers** (max 10 retries, 200 ms -> 6.4 s backoff, Exceptions
+    only) while preserving `hasError`; dashboard cascade checks
+    `hasError` first so the error UI stays stable (documented in
+    CHANGELOG "Fixed"). YOLO/RF data blockers unchanged.
+-   **Next task:** Phase 8 -- collection and route planning
+    (CollectionRequest/Assignment/Vehicle/Route/StatusEvent/Batch
+    models + state machine, DBSCAN with geodesic distance, route
+    baseline, assignment APIs + Flutter task list/map, manual
+    overrides).
 
 ## Required update format for future sessions
 

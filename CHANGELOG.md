@@ -18,6 +18,100 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-13\] Phase 7 -- History, corrections and dashboard
+
+### Added
+
+-   `ClassificationCorrection` (migration
+    `classification/0002_classificationcorrection`): immutable review
+    event -- `original_category` snapshotted at creation, `save()`
+    raises on update, reviewer `PROTECT`ed; the original
+    `ClassificationJob` row and its `decision` JSON are never modified
+    by a correction.
+-   Classification history: `GET /api/v1/classifications/` is now a
+    paginated, user-scoped list with `date_from`/`date_to`
+    (ISO-date validated), `predicted_category`, `evidence_status` and
+    `needs_human_review` filters; list rows are compact
+    (`ClassificationListSerializer`) while detail keeps the full
+    evidence/decision payload plus DERIVED
+    `corrected_category`/`correction_count`.
+-   `GET/POST /api/v1/classifications/{id}/corrections/` -- list +
+    create review events; reviewer roles only
+    (administrator/plant_manager, others 403); **405** for
+    PUT/PATCH/DELETE by design (immutability has no update path).
+-   `GET /api/v1/classifications/review-queue/` -- reviewer worklist:
+    `needs_human_review=True AND corrections__isnull=True`, oldest
+    first, 403 for non-reviewers (backend-enforced, not hidden in UI).
+-   `manage.py export_reviewed_dataset` -- versioned reviewed-dataset
+    export: one row per correction, timestamped CSV + `.meta.json`
+    (sha256, row count, correction id range, source table,
+    `label_definition_version`, explicit "NOT Random Forest ground
+    truth" note); refuses to write with zero reviewed rows; `--dry-run`
+    writes nothing.
+-   `apps/analytics/` (stateless app, no models/migrations): `GET
+    /api/v1/analytics/summary/` (reports by status/category, weights
+    by provenance `scale_measured`/`user_entered`/`unknown` kept
+    separate + by status, classifications by predicted category/
+    evidence/unknown/review/corrected, corrections by category,
+    optional `date_from`/`date_to` with range validation) and `GET
+    /api/v1/analytics/trends/?days=` (zero-filled daily reports +
+    classifications series, 1..366 validated); both carry
+    `integrity: {source, hardcoded_values: false}` and compute
+    everything live from the ORM at request time.
+-   Flutter `mobile/lib/features/dashboard/` -- `/dashboard` route
+    (home entry point): typed models with NO fallback/default parsing
+    (malformed payload -> error state, never a fabricated number),
+    repository + Riverpod providers (7/14/30-day window switcher),
+    zero-dependency custom bar chart + horizontal breakdown bars,
+    weight card keeping measured/self-reported/unknown provenance rows
+    separate with the server's provenance note, integrity footer
+    rendering `hardcoded_values`, and full loading / empty /
+    error+retry states (per-section loading/error for the chart while
+    the summary is already visible).
+
+### Verified
+
+-   `python manage.py test` -> **212 tests OK (exit 0)** (173 existing
+    + 39 new: model-level immutability refusal, 405 on PUT/PATCH/
+    DELETE, original job + decision byte-identical after correction,
+    stacked corrections each keeping their own snapshot, role gates
+    403/201, user-scoped paginated history + filters + bad-date 400,
+    intruder 404, review queue membership/order/filter, export
+    refusal/dry-run/determinism/sha256 metadata, and analytics tests
+    asserting every API number against hand-computed seeded fixtures
+    incl. measured-vs-entered separation and honest zeros).
+-   `flutter analyze` -> **No issues found**; `flutter test` ->
+    **33 tests OK** (29 existing + 4 new dashboard flows: loading ->
+    every figure traced to the API payload, window switch requests the
+    exact `days` query, empty DB -> honest empty state with no stat
+    widgets, 500 -> error state shown across riverpod auto-retries ->
+    Retry recovers with fresh data).
+-   Live smoke on 127.0.0.1:8010: review queue `200` (1 job) -> citizen
+    queue **403** -> correction POST **201** with
+    `original_category: "unknown"` -> PUT **405** -> detail
+    `predicted=unknown corrected=plastic_bottle corrections=1` with
+    `decision.predicted_category` untouched -> queue **0**;
+    `analytics/summary 200` = 1 report / 2.5 kg `user_entered` /
+    1 classification / 1 correction / `hardcoded_values: false`;
+    `analytics/trends?days=7 200` zero-filled (1 report, 1
+    classification today); anonymous **401**; `export_reviewed_dataset`
+    exit 0 -> `ml/datasets/reviewed_corrections_20261113T153941795785`
+    `.csv` + `.meta.json` (sha256 `bf3f32483761f5e0ed48908e05bef6db
+    0720ee565c6e90e71c65ff0194f70673`, git-ignored).
+-   Physical-device smoke of the dashboard: **BLOCKED (deferred, not
+    PASS)** -- `RZCT402G2WT` dropped off USB and did not re-enumerate
+    this session; no emulator substitution was used. Re-run
+    `adb reverse tcp:8010 tcp:8010` + install when re-plugged.
+
+### Fixed
+
+-   Dashboard build cascade now checks `hasError` before
+    loading/value: riverpod 3.5 auto-retries failed providers (up to
+    10 times, 200 ms -> 6.4 s backoff, Exceptions only) while keeping
+    `hasError` true, and a finished trends response with a still-
+    pending summary previously reached `summary.value!` (null) --
+    caught by the new error-state widget test.
+
 ## \[2026-11-13\] Phase 6 -- Random Forest recyclability/suitability
 
 ### Added
