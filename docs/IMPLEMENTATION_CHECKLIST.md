@@ -345,18 +345,82 @@ USB this session (no emulator substitution); re-run
 
 ## Phase 9 -- Plant management and recommendations
 
--   [ ] Plant profile, accepted materials, capacity snapshots,
-        availability, operating status.
--   [ ] Recommendation service: filter by material compatibility and
+-   [x] Plant profile, accepted materials, capacity snapshots,
+        availability, operating status -- `apps/plants/` (migration
+        `0001_initial`): `Plant` (name, decimal lat/lng with range
+        validators, contact, `operating_status`, nameplate
+        `daily_capacity_kg` explicitly documented as a reference
+        figure, free-text `receiving_constraints`),
+        `PlantAcceptedMaterial` (explicit accept/reject rows,
+        `unique_material_per_plant`; **no row = unspecified = never
+        assumed**), `CapacitySnapshot` (`save()` runs `full_clean()` so
+        `available_kg > total_kg` raises `exceeds_total`; provenance
+        `measured`/`user_entered`/`rule_derived` + `recorded_by`
+        attribution). Availability is **rule-derived from the latest
+        snapshot** -- no snapshot serves `capacity_unknown`, never a
+        guessed number.
+-   [x] Recommendation service: filter by material compatibility and
         availability first, then rank distance; returns explanation
-        strings.
--   [ ] Plant CRUD + recommendation API; Flutter plant screens for
-        permitted roles.
--   [ ] FAISS only if a justified embedding exists (default: rules-based
-        filter/ranker, documented in DECISIONS).
+        strings -- `apps/plants/services.py` method
+        `rules-filter-ranker-v1`: stage 1 `operating_status == active`,
+        stage 2 explicit material row (absent = `material_unspecified`,
+        `is_accepted=False` = `material_rejected`), stage 3 latest
+        snapshot exists + `available_kg > 0` + covers the requested
+        weight (`capacity_unknown`/`capacity_full`/
+        `insufficient_capacity`), stage 4 haversine distance over
+        survivors **only when an origin was supplied** (otherwise
+        `distance_km: null`, ordering by name and a `ranking` string
+        that says "not distance-ranked"); every result/exclusion carries
+        machine-readable `{code, message}` reasons.
+-   [x] Plant CRUD + recommendation API; Flutter plant screens for
+        permitted roles -- API: `GET/POST /plants/` (+`operating_status`
+        /`material` filters), `GET/PATCH/PUT/DELETE /plants/{id}/`
+        (**admin only** for writes, 403 otherwise),
+        `GET/PUT /plants/{id}/materials/` (replace-all, duplicate
+        category 400 `duplicate_category`),
+        `GET/POST /plants/{id}/capacity-snapshots/` (write =
+        administrator|plant_manager), `GET /plants/recommend/`
+        (400 contract: `material.required`/`material.unknown`/
+        `origin_pair_required`/`invalid`). Flutter:
+        `mobile/lib/features/plants/` -- list (honest availability
+        labels), detail (explicit material rows, capacity with
+        provenance + snapshot history, record-capacity dialog),
+        create/edit form with **tri-state** material editor
+        (Accept/Reject/Unset where Unset omits the row), explainable
+        recommend screen (renders served reasons, exclusions, method +
+        FAISS note); routes `/plants`, `/plants/recommend`,
+        `/plants/new`, `/plants/:id`, `/plants/:id/edit` + home entry.
+-   [x] FAISS only if a justified embedding exists (default: rules-based
+        filter/ranker, documented in DECISIONS) -- **not used**: every
+        recommendation response serves
+        `faiss: {used: false, reason: ...}` naming decision **D-018**
+        (no embedding corpus or vector index exists for plant/material
+        profiles; a transparent filter + haversine rank answers this
+        lookup directly).
 
 **Acceptance:** incompatible plant is excluded regardless of distance;
-recommendation reasons visible.
+recommendation reasons visible -- **MET**: 47 new tests in
+`backend/tests/test_plants.py` (329 backend total OK, 72 ML OK);
+49 Flutter tests OK + `flutter analyze` clean (7 new plant flows).
+Live smoke on 127.0.0.1:8010: **59/59 checks PASS** -- 3 logins
+(citizen/plant_manager/administrator; dev admin
+`admin.smoke@example.com` created for the smoke), citizen+manager
+plant create **403**, admin create/patch **201/200**, replace-all
+materials with accept+reject rows, duplicate category **400**
+`duplicate_category`, citizen materials PUT **403**, snapshot
+manager **201** (provenance `measured`, recorder attributed) +
+citizen **403** + `available>total` **400** `exceeds_total`,
+recommend validation **400s** (`required`/`unknown`/
+`origin_pair_required`/`invalid`), pet plant recommended with
+distance + `material_accepted`/`capacity_available` reasons, hdpe
+rejection excluded (`material_rejected`), no-snapshot plant excluded
+(`capacity_unknown`), closed plant excluded (`operating_status`)
+despite accepting pet, FAISS `used:false` + reason naming D-018, no
+origin -> `distance_km` null + "not distance-ranked", list filters,
+citizen delete **403** / admin delete **204** / deleted detail
+**404**. Physical-device smoke: **BLOCKED (deferred)** --
+`RZCT402G2WT` not on USB this session (no emulator substitution);
+re-run `adb reverse tcp:8010 tcp:8010` when re-plugged.
 
 ## Phase 10 -- Fuel, EcoCredits and forecasting
 

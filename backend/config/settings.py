@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.recyclability",
     "apps.analytics",
     "apps.collection",
+    "apps.plants",
 ]
 
 MIDDLEWARE = [

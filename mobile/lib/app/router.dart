@@ -13,6 +13,10 @@ import '../features/collection/route_detail_screen.dart';
 import '../features/collection/route_list_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/plants/plant_detail_screen.dart';
+import '../features/plants/plant_form_screen.dart';
+import '../features/plants/plant_list_screen.dart';
+import '../features/plants/recommend_screen.dart';
 import '../features/reports/report_detail_screen.dart';
 import '../features/reports/report_form_screen.dart';
 import '../features/reports/report_list_screen.dart';
@@ -81,6 +85,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/routes/:id',
         builder: (context, state) => RouteDetailScreen(
           routeId: int.parse(state.pathParameters['id']!),
+        ),
+      ),
+      // Plants + recommendation (Phase 9). Literals are registered
+      // before the `:id` variants so they win the match.
+      GoRoute(
+        path: '/plants',
+        builder: (context, state) => const PlantListScreen(),
+      ),
+      GoRoute(
+        path: '/plants/recommend',
+        builder: (context, state) => const RecommendScreen(),
+      ),
+      GoRoute(
+        path: '/plants/new',
+        builder: (context, state) => const PlantFormScreen(),
+      ),
+      GoRoute(
+        path: '/plants/:id',
+        builder: (context, state) => PlantDetailScreen(
+          plantId: int.parse(state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/plants/:id/edit',
+        builder: (context, state) => PlantFormScreen(
+          plantId: int.parse(state.pathParameters['id']!),
         ),
       ),
       GoRoute(path: '/', redirect: (context, state) => '/home'),

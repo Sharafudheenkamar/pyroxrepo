@@ -1,7 +1,7 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-8 complete (backend foundation on
+**Repository status:** Phases 0-9 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
 unavailable states and a persisted classification API; Random Forest
@@ -10,8 +10,11 @@ fallback; classification history, immutable corrections, review queue,
 versioned dataset export and a real-data statistics dashboard;
 collection requests with consent-gated location, state machine,
 assignment, haversine DBSCAN clustering and an honestly-labelled
-nearest-neighbour route baseline with audited manual override); Phase 9
-(plant management and recommendations) next.\
+nearest-neighbour route baseline with audited manual override; plant
+management with explicit material decisions, provenance-carrying
+capacity snapshots and an explainable rules-based recommender that
+serves an honest `faiss: used=false` assessment); Phase 10 (fuel,
+EcoCredits and forecasting) next.\
 **Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -46,7 +49,13 @@ documentation.
     time-window violations and audited manual override, Flutter
     list/detail/route screens; physical-device smoke deferred -- device
     off USB).
--   [ ] Phase 9 plant management and recommendations.
+-   [x] Phase 9 plant management and recommendations (explicit
+    material accept/reject rows where no row = unspecified = never
+    assumed, capacity snapshots with provenance rule-derived into
+    availability, explainable `rules-filter-ranker-v1` recommender
+    that filters before ranking distance and serves an honest
+    `faiss: used=false` assessment; physical-device smoke deferred --
+    device off USB).
 -   [ ] Phase 10 XGBoost, EcoCredits and TFT forecasting.
 -   [ ] Phase 11 hardening and deployment.
 
@@ -216,9 +225,37 @@ request states; 70 tests in `test_collection.py`, 282 backend total,
 
 ### Phase 9 -- Plants
 
-**Status:** NOT STARTED - \[ \] Plant profiles. - \[ \] Accepted
-material rules. - \[ \] Capacity/availability. - \[ \] Explainable
-recommendation. - \[ \] FAISS assessment/integration if justified.
+**Status:** DONE (2026-11-14) - \[x\] Plant profiles (`Plant`:
+decimal lat/lng with range validators, contact, `operating_status`,
+nameplate `daily_capacity_kg` documented as a reference figure, free-
+text `receiving_constraints`; admin-only CRUD with 403 for citizen/
+plant_manager, list filters `operating_status`/`material`). -
+\[x\] Accepted material rules (`PlantAcceptedMaterial` explicit
+accept/reject rows unique per plant+category; **no row =
+unspecified = never assumed**, `is_accepted=False` = explicit
+refusal; `GET/PUT /plants/{id}/materials/` replace-all semantics,
+duplicate category 400 `duplicate_category`). - \[x\] Capacity/
+availability (`CapacitySnapshot` with provenance
+`measured`/`user_entered`/`rule_derived` + `recorded_by` attribution;
+`save()` runs `full_clean()` so `available>total` raises
+`exceeds_total`; availability rule-derived from the LATEST snapshot --
+no snapshot = `capacity_unknown`, never a guessed number; write =
+administrator|plant_manager, history = any authenticated). -
+\[x\] Explainable recommendation (`services.py`
+`rules-filter-ranker-v1`: status -> explicit compatibility ->
+availability (covers requested weight) BEFORE haversine distance
+ranking; no origin -> name order, `distance_km: null`, ranking says
+"not distance-ranked"; every result/exclusion carries `{code,
+message}` reasons; `GET /plants/recommend/` validates `material`
+required/unknown, `origin_pair_required`, `invalid`). - \[x\] FAISS
+assessment/integration if justified -- **not used**: responses serve
+`faiss: {used: false, reason}` naming decision D-018 (no embedding
+corpus exists; a filter + haversine rank answers this directly and
+FAISS is not claimed as necessary for nearest-neighbour lookup).
+Flutter `mobile/lib/features/plants/` (list/detail/create-edit with
+tri-state Accept/Reject/Unset material editor/recommend screen),
+routes `/plants*` + home entry. 47 backend + 49 Flutter tests,
+59/59 live smoke; physical-device smoke deferred (device off USB).
 
 ### Phase 10 -- Predictions
 
@@ -895,6 +932,79 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     (plant profiles, accepted-material rules, capacity/availability,
     explainable recommendation service, FAISS assessment only if
     justified).
+
+### 2026-11-14 -- Phase 9: Plant management and recommendations
+
+-   **Phase:** 9 (plant profiles, explicit accepted-material rules,
+    provenance-carrying capacity snapshots, explainable rules-based
+    recommender with honest FAISS assessment, Flutter plant screens)
+    -- DONE (physical-device smoke deferred: device off USB -- never
+    faked).
+-   **Files created/changed:** backend: new `apps/plants/`
+    (`__init__`, `apps`, `models`, `services`, `serializers`, `views`,
+    `urls`, migration `0001_initial` applied) + `config/settings.py`
+    (INSTALLED_APPS) + `config/urls.py` wired; tests
+    `backend/tests/test_plants.py` (47). Flutter: new
+    `mobile/lib/features/plants/` (`plant_models.dart`,
+    `plant_repository.dart`, `plant_controller.dart`,
+    `plant_list_screen.dart`, `plant_detail_screen.dart`,
+    `plant_form_screen.dart`, `recommend_screen.dart`); routes
+    registered in `mobile/lib/app/router.dart` (`/plants`,
+    `/plants/recommend`, `/plants/new` before `/plants/:id`,
+    `/plants/:id/edit`); home-screen entry (`plantsEntry`);
+    `ApiClient.put()` added (`core/api/api_client.dart`); test
+    `mobile/test/features/plants_flow_test.dart` (7 flows). Docs:
+    `docs/IMPLEMENTATION_CHECKLIST.md` Phase 9 -> \[x\], `CHANGELOG.md`
+    Phase 9 entry, `docs/DECISIONS.md` D-018, this file.
+-   **Tests:** `python manage.py test --noinput` -> **329 tests OK
+    (exit 0)** (282 existing + 47 new: model invariants incl.
+    `exceeds_total` on `full_clean()`, role matrix (admin CRUD only;
+    citizen/manager 403; anonymous 401), replace-all materials +
+    duplicate/unknown 400s, snapshot roles/provenance/invariants,
+    recommend 400 contract (`required`/`unknown`/
+    `origin_pair_required`/`invalid`), filter behaviour with exact
+    reason codes (`material_unspecified`/`material_rejected`/
+    `capacity_unknown`/`capacity_full`/`insufficient_capacity`/
+    `operating_status`), distance ranking vs null-without-origin,
+    haversine great-circle checks). `manage.py check` -> no issues;
+    `migrate` OK. ML `unittest discover` -> **72 tests OK**.
+    `flutter analyze` -> **No issues found**; `flutter test` ->
+    **49 tests OK** (42 existing + 7 new). Live smoke
+    `phase9_smoke.ps1` on 127.0.0.1:8010 -> **59/59 PASS** (3 logins
+    incl. new dev admin `admin.smoke@example.com`/`AdminSmoke2026`
+    pk=7; 403 gates; materials replace-all + duplicate 400; snapshot
+    manager 201/citizen 403/exceeds_total 400; recommend validation
+    400s; pet recommended with reasons, hdpe rejected excluded,
+    no-snapshot excluded `capacity_unknown`, closed excluded
+    `operating_status`; FAISS `used:false` + D-018 reason; no origin
+    -> null distances + "not distance-ranked"; filters; delete
+    403/204/404).
+-   **Blockers/assumptions:** Physical-device smoke **BLOCKED, not
+    PASS** -- `RZCT402G2WT` off USB all session; no emulator
+    substitution. Re-run `adb reverse tcp:8010 tcp:8010` + install on
+    re-plug. Real PyroX YOLO training still BLOCKED on annotated
+    dataset; real RF training BLOCKED on reviewed ground-truth CSV.
+    Learned this phase: (1) `SegmentedButton` asserts
+    `selected.length > 0 || emptySelectionAllowed` -- the tri-state
+    Unset state uses `emptySelectionAllowed: true` (empty selection =
+    omit the row = unspecified); (2) `find.descendant` EXCLUDES the
+    root finder, so keys placed directly on `Text` widgets need plain
+    `find.textContaining` matchers, not `find.descendant(of:
+    find.byKey(...))`; (3) Dart local functions must be declared
+    before use (a `reveal` helper referenced `_scrollContainer` declared
+    below it -- compile error); (4) home screen scrolls with
+    `SingleChildScrollView` while feature screens use lazy `ListView`
+    -- test reveal helpers must probe both container types; (5)
+    reason rows render with a `-- ` bullet prefix in the UI so exact
+    text assertions must include it; (6) Django-layer model
+    `save()`-time `ValidationError` on snapshot create must be caught
+    in the view and mapped via `_api_error` to the `{code, message,
+    details}` contract (`exceeds_total`).
+-   **Next task:** Phase 10 -- fuel, EcoCredits and forecasting
+    (documented formulas/data requirements, XGBoost pipeline gated on
+    labelled data, EcoCredit versioned admin-approved formula,
+    TFT/forecast baseline with honest `not_trained`, carbon
+    methodology docs; no invented estimates).
 
 ## Required update format for future sessions
 

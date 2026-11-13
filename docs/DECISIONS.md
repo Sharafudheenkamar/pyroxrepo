@@ -155,6 +155,23 @@ stack.
     add PostGIS then (documented as a migration decision) or use
     haversine in Python for small data volumes.
 
+### D-018: Rules-based plant recommender first, FAISS deferred
+
+-   Decision: Implement plant/material recommendation as a
+    transparent rules-based filter/ranker
+    (`rules-filter-ranker-v1`) and do NOT use FAISS in Phase 9.
+-   Reason: There is no embedding corpus or vector index behind plant
+    or material profiles -- the lookup is an exact compatibility +
+    availability filter followed by a haversine distance rank, which
+    answers directly in Python. Claiming FAISS is necessary for this
+    kind of nearest-neighbour lookup would be dishonest complexity
+    (MASTER section 5.12 explicitly warns against it).
+-   Constraint: Every recommendation response serves an honest
+    assessment (`faiss: {used: false, reason}` naming this decision).
+    Revisit FAISS only when a justified, documented embedding exists
+    (e.g. a profile-similarity use case with trained or reviewed
+    vectors) -- never as a wrapper around exact lookups.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.

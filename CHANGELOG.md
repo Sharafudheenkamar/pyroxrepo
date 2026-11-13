@@ -18,6 +18,107 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-14\] Phase 9 -- Plant management and recommendations
+
+### Added
+
+-   `apps/plants/` (migration `0001_initial`): `Plant` (name, decimal
+    lat/lng with range validators, address/contact,
+    `operating_status` active/maintenance/paused/closed, nameplate
+    `daily_capacity_kg` explicitly documented as a reference figure,
+    free-text `receiving_constraints`), `PlantAcceptedMaterial`
+    (explicit accept/reject decision per `WasteCategory`, unique per
+    plant+category; **no row = unspecified = never assumed**),
+    `CapacitySnapshot` (`save()` runs `full_clean()` so
+    `available_kg > total_kg` raises `exceeds_total`; provenance
+    `measured`/`user_entered`/`rule_derived`, `recorded_by`
+    attribution, snapshot date + note).
+-   Plant APIs: `GET/POST /api/v1/plants/` (optional
+    `operating_status` / `material` filters), `GET/PATCH/PUT/DELETE
+    /plants/{id}/` (writes **administrator only**, 403 otherwise),
+    `GET/PUT /plants/{id}/materials/` (replace-all semantics;
+    duplicate category 400 `duplicate_category`; unknown category
+    400), `GET/POST /plants/{id}/capacity-snapshots/` (history any
+    authenticated user; write administrator|plant_manager).
+-   Explainable recommendation -- `apps/plants/services.py` method
+    `rules-filter-ranker-v1`: filter BEFORE rank (operating status ->
+    explicit material compatibility -> availability from the LATEST
+    capacity snapshot covering the requested weight), then haversine
+    distance over survivors **only when an origin was supplied**;
+    without an origin results are name-ordered with `distance_km:
+    null` and a `ranking` string that says "not distance-ranked" (no
+    distance is ever invented). Every response serves `method`,
+    the 4 `stages`, ranked `results` and `excluded` rows with
+    machine-readable `{code, message}` reasons
+    (`operating_status`, `material_unspecified`, `material_rejected`,
+    `capacity_unknown`, `capacity_full`, `insufficient_capacity`,
+    `plant_active`, `material_accepted`, `capacity_available`,
+    `distance`) and counts.
+-   FAISS assessment served with every recommendation:
+    `faiss: {used: false, reason}` -- no embedding corpus or vector
+    index exists for plant/material profiles and a transparent
+    filter + haversine rank answers this lookup directly (decision
+    **D-018**; FAISS is not claimed as necessary for nearest-
+    neighbour lookup).
+-   Flutter `mobile/lib/features/plants/` -- `/plants` list (status +
+    honest availability labels, admin-only create FAB),
+    `/plants/:id` detail (explicit material rows, capacity latest +
+    provenance + snapshot history, record-capacity dialog for
+    administrator/plant_manager), `/plants/new` + `/plants/:id/edit`
+    form with a **tri-state material editor** (Accept / Reject / Unset
+    -- Unset omits the row so compatibility stays unspecified),
+    `/plants/recommend` screen (material + optional GPS origin +
+    weight; renders served reasons, exclusions and the honest method/
+    FAISS metadata -- no ranking computed client-side); home-screen
+    `Plants` entry; `ApiClient.put()` added.
+
+### Verified
+
+-   `python manage.py test` -> **329 tests OK (exit 0)** (282 existing
+    + 47 new in `tests/test_plants.py`: model invariants
+    (latest-snapshot ordering, `exceeds_total`, unique material row,
+    `is_open`), role matrix (admin CRUD, citizen/manager 403, 401
+    anonymous), replace-all materials + duplicate/unknown 400s,
+    snapshot roles/provenance/invariants, recommend validation 400
+    contract, filter behaviour (unspecified/rejected/unknown-full/
+    short/closed exclusions with exact reason codes), distance
+    ranking vs null-without-origin, provenance in the capacity
+    payload, haversine helper great-circle checks).
+-   `python -m unittest discover -s ml/tests` -> **72 tests OK**;
+    `manage.py check` -> no issues; `migrate` applied cleanly.
+-   `flutter analyze` -> **No issues found**; `flutter test` ->
+    **49 tests OK** (42 existing + 7 new plant flows: admin list with
+    honest availability labels, citizen no-FAB, empty state,
+    error + Retry recovery, detail materials/capacity provenance/
+    history, recommend query assertions + served reasons/exclusions/
+    FAISS note, admin create POST payload).
+-   Live smoke on 127.0.0.1:8010 -- **59/59 checks PASS**
+    (`phase9_smoke.ps1`): 3 logins (citizen/plant_manager/
+    administrator), citizen+manager create **403**, admin create/
+    patch **201/200**, replace-all materials (accept+reject rows),
+    duplicate category **400**, citizen materials PUT **403**,
+    snapshot manager **201** (provenance `measured`, recorder
+    attributed) + citizen **403** + `available>total` **400**
+    `exceeds_total`, recommend validation **400s** (`required`/
+    `unknown`/`origin_pair_required`/`invalid`), pet plant recommended
+    with distance + acceptance/capacity reasons, hdpe rejection
+    excluded (`material_rejected`), no-snapshot plant excluded
+    (`capacity_unknown`), closed plant excluded despite accepting the
+    material (`operating_status`), FAISS `used:false` + D-018 reason,
+    no origin -> null distances + "not distance-ranked", status/
+    material list filters, citizen delete **403** / admin delete
+    **204** / deleted detail **404**.
+-   Physical-device smoke: **BLOCKED (deferred, not PASS)** --
+    `RZCT402G2WT` off USB all session; no emulator substitution.
+    Re-run `adb reverse tcp:8010 tcp:8010` + install when re-plugged.
+
+### Fixed
+
+-   `PlantFormScreen` no longer nests a second `Scaffold` around the
+    form scaffold (would have rendered two app bars in create/edit
+    mode); the error/loading branches build their own app-bar
+    scaffolds directly.
+
 ## \[2026-11-13\] Phase 8 -- Collection and route planning
 
 ### Added
