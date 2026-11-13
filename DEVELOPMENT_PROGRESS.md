@@ -1,9 +1,11 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-3 complete (backend foundation on
+**Repository status:** Phases 0-4 complete (backend foundation on
 PostgreSQL; Flutter foundation + waste reporting running on a physical
-Android device); Phase 4 (YOLOv11 pipeline) next.\
+Android device; YOLOv11 dataset/training/evaluation pipeline + backend
+inference adapter with honest unavailable states); Phase 5 (OCR +
+hybrid decision engine) next.\
 **Last updated:** 2026-11-13\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
@@ -19,7 +21,8 @@ documentation.
 -   [x] Phase 1 Django backend foundation.
 -   [x] Phase 2 Flutter foundation.
 -   [x] Phase 3 waste reporting.
--   [ ] Phase 4 YOLOv11 dataset/training/inference pipeline.
+-   [x] Phase 4 YOLOv11 dataset/training/inference pipeline (real
+    checkpoint training BLOCKED on dataset -- pipeline refuses honestly).
 -   [ ] Phase 5 OCR and hybrid decision engine.
 -   [ ] Phase 6 Random Forest recyclability pipeline.
 -   [ ] Phase 7 history, corrections and dashboard.
@@ -81,10 +84,20 @@ verified `POST /api/v1/waste-reports/ 201` and stored media file.
 
 ### Phase 4 -- YOLOv11
 
-**Status:** NOT STARTED - \[ \] Dataset source/licence review. - \[ \]
-Class taxonomy. - \[ \] Annotation conversion/validation. - \[ \]
-Training script. - \[ \] Evaluation report. - \[ \] Inference adapter. -
-\[ \] Real checkpoint training and verification.
+**Status:** DONE (2026-11-13) - \[x\] Dataset guide + class map
+(`docs/DATASET_ANNOTATION_GUIDE.md` sections 6-10: 6 fixed object
+classes, YOLO format, layout, splits, validation). - \[x\] Dataset
+validation script (`ml/scripts/validate_dataset.py`, exits 0/1/2). -
+\[x\] Training script with recorded config/seed/versions
+(`ml/scripts/train_yolo.py`, deterministic seed 42, `run_metadata.json`
+writer, `--dry-run`). - \[x\] Evaluation script writing real metrics +
+weights hash (`ml/scripts/eval_yolo.py`). - \[x\] Inference adapter
+(`backend/ai/` -- `ModelStatus` states, `YoloDetector`, provenance). -
+\[x\] **\[H\]** Training refuses without a validated dataset; no
+weights -> `not_trained` (verified by real runs, exit 2). - \[ \] Real
+checkpoint training and verification -- **BLOCKED: no annotated dataset
+exists yet** (obtain/annotate per guide, then install
+`ml/requirements.txt`).
 
 ### Phase 5 -- OCR and hybrid
 
@@ -388,6 +401,82 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
     (dataset guide + taxonomy, validation script, train/eval scripts
     with recorded config/seed/versions; no training without a valid
     dataset).
+
+### 2026-11-13 -- Phase 4: YOLOv11 dataset and training pipeline
+
+-   **Phase:** 4 (YOLOv11 dataset/training/inference pipeline) -- DONE
+    (full pipeline + adapter shipped; real training correctly BLOCKED:
+    no dataset exists yet).
+-   **Files created/changed:** `docs/DATASET_ANNOTATION_GUIDE.md`
+    (extended: sections 6-10 -- class map, YOLO format, directory
+    layout, split guidance, validation rules), `ml/configs/
+    yolo_baseline.yaml`, `ml/scripts/validate_dataset.py`,
+    `ml/scripts/train_yolo.py`, `ml/scripts/eval_yolo.py`,
+    `ml/tests/test_validate_dataset.py`,
+    `ml/tests/test_train_eval_refusal.py`, `ml/requirements.txt`,
+    `ml/README.md`, `backend/ai/` (`__init__.py`, `types.py`,
+    `yolo_adapter.py`), `backend/tests/test_ai_adapter.py`,
+    `backend/config/settings.py` (`YOLO_WEIGHTS_PATH`,
+    `YOLO_CONFIDENCE_THRESHOLD`), `docs/IMPLEMENTATION_CHECKLIST.md`,
+    `CHANGELOG.md`, `DEVELOPMENT_PROGRESS.md` (this update).
+-   **Implementation summary:** 6-class object taxonomy (fixed IDs 0-5,
+    no resin classes without ground truth) documented with YOLO label
+    format, dataset layout and split/leakage guidance;
+    `validate_dataset.py` checks data.yaml/names/splits, label format,
+    class ranges, in-bounds normalized boxes, decodability,
+    per-split/per-class counts and cross-split leakage, exiting 0/1/2;
+    `train_yolo.py` refuses without a validated dataset (exit 2 with a
+    guide pointer; "Training on synthetic or fabricated annotations is
+    forbidden"), lazy-imports ultralytics, seeds random/numpy/torch +
+    Ultralytics deterministically (seed 42) and writes
+    `ml/artifacts/<run>/run_metadata.json` (UTC timestamp, config
+    sha256, dataset stats, python/ultralytics/torch versions, per-
+    artifact sha256, real results summary); `eval_yolo.py` reports
+    `not_trained`/`insufficient_data`/`not_configured` instead of
+    inventing metrics and writes real metrics + weights sha256 to
+    `ml/reports/eval_<run>_<ts>.json`; `backend/ai/` ships typed
+    `ModelStatus`/`Detection`/`DetectionResult` (provenance
+    `model_predicted` only when the model actually ran, otherwise
+    `none`) and `YoloDetector` with status policy
+    (empty path -> `not_configured`, missing file -> `not_trained`,
+    ultralytics missing -> `not_configured`, no classes ->
+    `insufficient_data`, exception -> `error`), lazy import, injectable
+    `predictor_factory` for tests, tensor/`.tolist()`-tolerant box
+    mapping and a traceable `model_version` from `run_metadata.json`;
+    ML deps documented with source/licence/size in
+    `ml/requirements.txt` and deliberately not installed.
+-   **Tests/commands executed (actual results):**
+    -   `python -m unittest discover -s ml\tests -v` -> **30 tests OK,
+        exit 0** (validator fixtures built with Pillow: valid stats,
+        missing/malformed/out-of-range/bad-coord labels, zero boxes,
+        missing data.yaml/names/splits, undecodable image, duplicate
+        stems, byte-identical leakage; train/eval refusal paths).
+    -   `python manage.py test` -> **86 tests OK, exit 0** (68 existing
+        + 18 new `backend/tests/test_ai_adapter.py` covering every
+        status path, box mapping with injected predictor, error paths,
+        JSON-safe serialization -- no ultralytics required).
+    -   `python ml\scripts\validate_dataset.py ml\datasets\default`
+        -> **exit 2**: "ERROR: no dataset found ... see
+        docs/DATASET_ANNOTATION_GUIDE.md sections 6-9".
+    -   `python ml\scripts\train_yolo.py --dry-run` -> **exit 2**:
+        "no dataset found ... Training on synthetic or fabricated
+        annotations is forbidden."
+    -   `python ml\scripts\eval_yolo.py` -> **exit 2**:
+        "status: not_trained ... Train first: train_yolo.py".
+    -   `python -m py_compile` on all 10 new/changed Python files ->
+        OK.
+    -   Flutter untouched this phase (no mobile changes to analyze).
+-   **Blockers/assumptions:** No annotated YOLO dataset exists ->
+    real checkpoint training/evaluation is **BLOCKED, not PASS** until
+    a dataset is obtained and annotated per
+    `docs/DATASET_ANNOTATION_GUIDE.md`; ultralytics/torch/numpy are
+    **not installed** in `.venv` (documented with source/licence/size
+    in `ml/requirements.txt`; install only when about to train, ~200 MB
+    CPU torch); Docker/emulator blockers unchanged (D-014 dev cluster,
+    physical device).
+-   **Next task:** Phase 5 -- OCR and hybrid decision engine (EasyOCR
+    adapter + preprocessing, resin-code normalization, rule engine,
+    confidence/unknown policy, conflict review, API integration).
 
 ## Required update format for future sessions
 

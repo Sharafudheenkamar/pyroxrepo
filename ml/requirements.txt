@@ -1,0 +1,36 @@
+# PyroX ML dependencies (Phase 4).
+#
+# NOT installed by default in .venv -- install explicitly only when you
+# are about to train or evaluate:
+#
+#     ..\.venv\Scripts\pip install -r ml\requirements.txt
+#
+# Project rules require documenting source, licence and size for any
+# large dependency before installing. Versions are deliberately
+# unpinned here; the exact versions of any installed environment are
+# recorded in ml/artifacts/<run>/run_metadata.json by train_yolo.py.
+
+# --- Ultralytics YOLO11 framework -------------------------------------
+# source : PyPI "ultralytics" (https://github.com/ultralytics/ultralytics)
+# licence: AGPL-3.0 (a commercial licence is required for closed-source
+#          distribution; PyroX is internal/research for now)
+# size   : ~2 MB wheel + transitive deps (numpy, pandas, matplotlib,
+#          pyyaml, opencv-headless, ...)
+ultralytics
+
+# --- PyTorch ----------------------------------------------------------
+# source : PyPI (CPU wheels) or https://pytorch.org for CUDA builds
+# licence: BSD-3-Clause
+# size   : ~200 MB CPU; 2+ GB with CUDA runtime -- install the variant
+#          that matches your machine, this is why it is not preinstalled
+torch
+torchvision
+
+# --- Numerics ---------------------------------------------------------
+# source : PyPI ; licence: BSD-3-Clause ; size: ~15 MB
+# Used directly by ml/scripts (seeding) and transitively by ultralytics.
+numpy
+
+# Phase 6+ (EasyOCR, scikit-learn) is documented in
+# docs/AI_ML_IMPLEMENTATION_PLAN.md and will be added when those
+# phases begin -- never install or import them speculatively.

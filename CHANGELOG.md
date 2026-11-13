@@ -18,6 +18,65 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-13\] Phase 4 -- YOLOv11 dataset and training pipeline
+
+### Added
+
+-   `docs/DATASET_ANNOTATION_GUIDE.md` sections 6-10: fixed 6-class
+    **object** taxonomy (IDs 0-5, resin classes forbidden without
+    verified ground truth), YOLO normalized label format, dataset
+    directory layout, train/val/test split + leakage guidance and
+    pre-training validation rules.
+-   `ml/scripts/validate_dataset.py`: dataset validator (data.yaml
+    parsing, names/splits, label field/class-range/box-bound checks,
+    image decodability, per-split + per-class box statistics,
+    cross-split leakage detection, zero-box dataset guard) with exit
+    codes 0/1/2 and `--json` report output.
+-   `ml/scripts/train_yolo.py`: training entry point that refuses to
+    start without a validated dataset (exit 2 + guide pointer;
+    "Training on synthetic or fabricated annotations is forbidden"),
+    lazy-imports ultralytics (honest "not installed" message), seeds
+    random/numpy/torch deterministically (seed 42, `deterministic:
+    true`), supports `--dry-run` pre-flight, and writes
+    `ml/artifacts/<run>/run_metadata.json` (UTC timestamp, config
+    sha256, dataset stats, library versions, seed info, sha256 +
+    size of `best.pt`/`last.pt`, real results summary).
+-   `ml/scripts/eval_yolo.py`: test-split evaluation that reports
+    `not_trained` / `insufficient_data` / `not_configured` instead of
+    fabricating metrics; real metrics and the evaluated weights' sha256
+    are written to `ml/reports/eval_<run>_<timestamp>.json`.
+-   `ml/configs/yolo_baseline.yaml` (yolo11n, seed 42, deterministic,
+    cpu/workers 0 -- documented starting points, not measured results),
+    `ml/requirements.txt` (unpinned ML deps with documented source/
+    licence/size; not installed by default), `ml/tests/` (30 stdlib
+    unittest cases for the validator and refusal paths), `ml/README.md`
+    Phase 4 workflow.
+-   `backend/ai/` inference adapter package: `ModelStatus`
+    (`not_configured`/`not_trained`/`insufficient_data`/`ready`/
+    `error`), frozen `Detection`/`DetectionResult` (provenance is
+    `model_predicted` only when the model actually ran, `none`
+    otherwise), `YoloDetector` (status policy in order, lazy
+    ultralytics import, injectable `predictor_factory` for tests,
+    tensor/`.tolist()`-tolerant box mapping, traceable `model_version`
+    from `run_metadata.json`, never raises -- failures return an
+    explicit status); settings `YOLO_WEIGHTS_PATH` +
+    `YOLO_CONFIDENCE_THRESHOLD`.
+
+### Verified
+
+-   `python -m unittest discover -s ml\tests` -> **30 tests OK
+    (exit 0)**.
+-   `python manage.py test` -> **86 tests OK (exit 0)** (68 existing +
+    18 new `backend/tests/test_ai_adapter.py`).
+-   Real refusal runs: `validate_dataset.py` -> **exit 2** (no
+    dataset); `train_yolo.py --dry-run` -> **exit 2** ("Training on
+    synthetic or fabricated annotations is forbidden");
+    `eval_yolo.py` -> **exit 2** (`status: not_trained`).
+-   Real checkpoint training/evaluation: **BLOCKED (not PASS)** -- no
+    annotated dataset exists yet; obtain/annotate per
+    `docs/DATASET_ANNOTATION_GUIDE.md`, then install
+    `ml/requirements.txt`.
+
 ## \[2026-11-13\] Phase 3 -- Waste reporting
 
 ### Added

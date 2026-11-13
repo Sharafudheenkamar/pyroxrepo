@@ -1,0 +1,34 @@
+# PyroX YOLOv11 baseline training configuration (Phase 4).
+#
+# These are documented starting points, not measured results. Tune on
+# real data and record every change in this file (git) plus the run
+# metadata written by ml/scripts/train_yolo.py (ml/artifacts/, git-ignored).
+#
+# Training refuses to start unless ml/scripts/validate_dataset.py
+# passes on the target dataset (see docs/DATASET_ANNOTATION_GUIDE.md).
+
+# Model. "yolo11n.pt" is the small Ultralytics YOLO11 detection
+# checkpoint; with pretrained: true the first run downloads it from the
+# Ultralytics release (https://github.com/ultralytics/ultralytics,
+# AGPL-3.0) -- roughly 6 MB -- and caches it locally. Set pretrained:
+# false to train from scratch (needs much more data).
+model: yolo11n.pt
+pretrained: true
+
+# Determinism (required by project rules for anything ML-related).
+seed: 42
+deterministic: true
+
+# Schedule / sizing -- starting points only.
+epochs: 100
+imgsz: 640
+batch: 16
+
+# Execution: "cpu" works everywhere; use "cuda" or "0" when a GPU is
+# available. workers: 0 avoids dataloader issues on Windows.
+device: cpu
+workers: 0
+
+# Output location (git-ignored; see root .gitignore).
+project: ml/artifacts
+name: yolo11n_baseline

@@ -124,6 +124,13 @@ MEDIA_ROOT = REPO_ROOT / env("MEDIA_ROOT", default="backend/media")
 # bytes with Pillow; size alone is never trusted.
 MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 
+# --- AI/ML inference (backend/ai/) ---
+# Empty YOLO_WEIGHTS_PATH -> adapter status "not_configured"; a path
+# set but missing on disk -> "not_trained". Neither case ever yields a
+# synthetic prediction (MASTER_PROMPT safety rules).
+YOLO_WEIGHTS_PATH = env("YOLO_WEIGHTS_PATH", default="")
+YOLO_CONFIDENCE_THRESHOLD = env.float("YOLO_CONFIDENCE_THRESHOLD", default=0.25)
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- CORS ---

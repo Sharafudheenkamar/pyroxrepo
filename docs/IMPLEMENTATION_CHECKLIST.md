@@ -79,19 +79,29 @@ users, tests pass.
 
 ## Phase 4 -- YOLOv11 dataset and training pipeline
 
--   [ ] Dataset guide + class taxonomy based on actual dataset support.
--   [ ] Dataset validation script (paths, labels, boxes, class map,
-        split/leakage checks) -- runnable.
--   [ ] Train/eval scripts with recorded config, seed, package versions.
--   [ ] Inference adapter (`backend/ai/detection/`) with CPU fallback,
-        no-artifact behavior returning `not_configured`.
--   [ ] Checkpoint/version metadata persisted.
--   [ ] **[H]** Training only runs when a valid dataset exists; without
+-   [x] Dataset guide + class taxonomy based on actual dataset support
+        (`docs/DATASET_ANNOTATION_GUIDE.md` sections 6-10, fixed
+        object-only class map).
+-   [x] Dataset validation script (paths, labels, boxes, class map,
+        split/leakage checks) -- runnable (`ml/scripts/
+        validate_dataset.py`, exit codes 0/1/2, `--json` report).
+-   [x] Train/eval scripts with recorded config, seed, package
+        versions (`train_yolo.py` seed 42 + `run_metadata.json`;
+        `eval_yolo.py` writes real metrics + weights sha256).
+-   [x] Inference adapter (`backend/ai/yolo_adapter.py`) with CPU
+        fallback (`device: cpu` config), no-artifact behavior
+        returning `not_configured`/`not_trained`.
+-   [ ] Checkpoint/version metadata persisted -- writer implemented
+        (`run_metadata.json` + adapter `model_version`); persists on
+        the first real training run -- **BLOCKED: no dataset yet**.
+-   [x] **[H]** Training only runs when a valid dataset exists; without
         one, pipeline is implemented and documented, model status stays
-        `not_trained`.
+        `not_trained` (verified by real exit-2 refusal runs).
 
 **Acceptance:** scripts run (dataset validation at minimum), adapter
-tested with mocked artifact + real artifact if present.
+tested with mocked artifact + real artifact if present -- **MET**:
+30 ML tests + 18 adapter tests pass; real validator/train/eval refusal
+runs recorded; real training BLOCKED on dataset acquisition.
 
 ## Phase 5 -- OCR and hybrid decision engine
 
