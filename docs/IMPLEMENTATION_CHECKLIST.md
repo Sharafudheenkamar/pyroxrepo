@@ -136,13 +136,20 @@ runs recorded; real training BLOCKED on dataset acquisition.
         `test_decision_engine.py`, `test_ocr_adapter.py`,
         `test_classification_api.py`).
 
+-   [x] Real EasyOCR inference verified live -- `easyocr 1.7.2`
+        installed in `.venv`; rendered `PET`/`HDPE` marking OCR'd
+        end-to-end (2 observations, conf 1.0, both normalized to
+        resin codes); lazy settings readers made standalone-safe for
+        script/CLI use.
+
 **Acceptance:** rule engine unit tests pass; API returns real
 persisted evidence -- **MET**: 147 backend tests OK; live smoke: POST
 `201` with honest `not_configured` statuses, GET detail returns the
 same persisted decision, image bytes round-trip `200`, other user
-`404`, anonymous `401`. Real EasyOCR/YOLO inference remains
-**BLOCKED** on installing `ml/requirements.txt` + a trained dataset
-(recorded honestly, never faked).
+`404`, anonymous `401`. Real EasyOCR inference **PASSED** on a
+rendered marking (models downloaded to user cache, never faked).
+Real YOLO detector inference remains **BLOCKED** on `ultralytics` +
+a trained dataset (recorded honestly, never faked).
 
 ## Phase 6 -- Random Forest recyclability
 

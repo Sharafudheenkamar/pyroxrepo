@@ -24,8 +24,9 @@ documentation.
 -   [x] Phase 4 YOLOv11 dataset/training/inference pipeline (real
     checkpoint training BLOCKED on dataset -- pipeline refuses honestly).
 -   [x] Phase 5 OCR and hybrid decision engine (persisted job ->
-    evidence -> decision API; real OCR inference BLOCKED on dependency
-    install -- never faked).
+    evidence -> decision API; real OCR inference verified live on a
+    rendered marking with easyocr 1.7.2; YOLO detector still BLOCKED
+    on dataset/ultralytics).
 -   [ ] Phase 5 OCR and hybrid decision engine.
 -   [ ] Phase 6 Random Forest recyclability pipeline.
 -   [ ] Phase 7 history, corrections and dashboard.
@@ -115,9 +116,13 @@ heuristic scores labelled "heuristic score (uncalibrated)". - \[x\]
 Conflict -> manual review; OCR absence never negative evidence. -
 \[x\] API: `POST/GET /api/v1/classifications/` (+ controlled image
 endpoint) persisting raw evidence + decision. - \[x] Tests: 61 new
-(147 backend total); live smoke 201/200/404/401 verified. - \[ \] Real
-easyocr/YOLO inference -- **BLOCKED: ML dependencies not installed**
-(`ml/requirements.txt` documents source/licence/size).
+(147 backend total); live smoke 201/200/404/401 verified. - \[x\] Real
+easyocr inference run live: `easyocr 1.7.2` + `torch 2.15.0` in
+`.venv`, rendered `PET`/`HDPE` marking OCR'd end-to-end (2
+observations, conf 1.0, both normalized to resin codes); lazy settings
+readers made standalone-safe. - \[ \] Real YOLO detector inference --
+**BLOCKED: no trained weights / ultralytics not installed** (never
+faked).
 
 ### Phase 6 -- Random Forest
 
@@ -495,8 +500,8 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
 ### 2026-11-13 -- Phase 5: OCR and hybrid decision engine
 
 -   **Phase:** 5 (OCR + hybrid decision engine) -- DONE (pipeline +
-    persisted API shipped; real easyocr/YOLO inference BLOCKED on
-    dependency install -- never faked).
+    persisted API shipped; real OCR inference verified live with
+    easyocr 1.7.2 -- never faked).
 -   **Files created/changed:** `backend/ai/preprocess.py`,
     `backend/ai/ocr_adapter.py`, `backend/ai/resin_codes.py`,
     `backend/ai/decision.py`, `backend/ai/__init__.py` (exports),
@@ -557,14 +562,23 @@ review. - \[ \] Performance review. - \[ \] Deployment configuration. -
         freshly registered second user -> **404** on detail and image;
         anonymous -> **401** `authentication_failed`.
     -   `py_compile` clean on all 18 new/changed Python files.
--   **Blockers/assumptions:** Real easyocr/YOLO inference **BLOCKED,
-    not PASS** -- `easyocr`/`ultralytics`/`torch` not installed
-    (source/licence/size documented in `ml/requirements.txt`; installed
-    only when about to run); PyroX YOLO weights still require a real
-    annotated dataset (Phase 4). No fabricated OCR/detection output is
-    produced anywhere -- unavailable models yield explicit statuses.
-    Docker/emulator blockers unchanged (D-014 dev cluster, physical
-    device `RZCT402G2WT`).
+-   **Blockers/assumptions:** Real EasyOCR inference **PASSED live**
+    (2026-11-13 retry with UTF-8 console): `easyocr 1.7.2` +
+    `torch 2.15.0` + `numpy 2.5.4` installed in `.venv`; first real
+    read downloaded detection + recognition models to the user cache
+    and OCR'd a rendered `PET`/`HDPE` marking (observations `'PET'`
+    conf 1.0 and `'HDPE'` conf 1.0, source-pixel crop refs, both
+    normalized via `find_resin_matches`). The run exposed a
+    standalone-script bug -- lazy Django-settings readers raised
+    `ImproperlyConfigured` outside the server; fixed with
+    try/except fallbacks in `ai/{ocr_adapter,yolo_adapter,decision}.py`
+    (console needs `PYTHONIOENCODING=utf-8`/`-X utf8` because easyocr
+    progress bars emit `█`). Real YOLO detector inference remains
+    **BLOCKED, not PASS** -- `ultralytics` not installed and PyroX
+    weights require a real annotated dataset (Phase 4). No fabricated
+    OCR/detection output is produced anywhere -- unavailable models
+    yield explicit statuses. Docker/emulator blockers unchanged
+    (D-014 dev cluster, physical device `RZCT402G2WT`).
 -   **Next task:** Phase 6 -- Random Forest recyclability (feature
     schema, annotation CSV template, validation, training/evaluation
     pipeline with explicit `not_trained`/`insufficient_data` states,

@@ -139,11 +139,15 @@ class EasyOcrAdapter:
     @property
     def languages(self) -> tuple[str, ...]:
         if self._languages is None:
-            from django.conf import settings
+            configured = None
+            try:
+                from django.conf import settings
 
-            configured = getattr(settings, "OCR_LANGUAGES", None) or list(
-                DEFAULT_LANGUAGES
-            )
+                configured = getattr(settings, "OCR_LANGUAGES", None)
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                configured = None
+            if not configured:
+                configured = list(DEFAULT_LANGUAGES)
             self._languages = tuple(str(code) for code in configured)
         return self._languages
 

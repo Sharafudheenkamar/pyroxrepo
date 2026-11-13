@@ -101,21 +101,29 @@ class YoloDetector:
     @property
     def weights_path(self) -> str:
         if self._weights_path is None:
-            from django.conf import settings
+            try:
+                from django.conf import settings
 
-            self._weights_path = str(
-                getattr(settings, "YOLO_WEIGHTS_PATH", "") or ""
-            )
+                self._weights_path = str(
+                    getattr(settings, "YOLO_WEIGHTS_PATH", "") or ""
+                )
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                self._weights_path = ""
         return self._weights_path
 
     @property
     def confidence(self) -> float:
         if self._confidence is None:
-            from django.conf import settings
+            try:
+                from django.conf import settings
 
-            self._confidence = float(
-                getattr(settings, "YOLO_CONFIDENCE_THRESHOLD", DEFAULT_CONFIDENCE)
-            )
+                self._confidence = float(
+                    getattr(
+                        settings, "YOLO_CONFIDENCE_THRESHOLD", DEFAULT_CONFIDENCE
+                    )
+                )
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                self._confidence = DEFAULT_CONFIDENCE
         return self._confidence
 
     # --- status --------------------------------------------------------

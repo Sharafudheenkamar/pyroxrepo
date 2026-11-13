@@ -141,35 +141,50 @@ class HybridDecisionService:
     @property
     def threshold(self) -> float:
         if self._threshold is None:
-            from django.conf import settings
+            try:
+                from django.conf import settings
 
-            self._threshold = float(
-                getattr(settings, "CLASSIFICATION_UNKNOWN_THRESHOLD", DEFAULT_THRESHOLD)
-            )
+                self._threshold = float(
+                    getattr(
+                        settings,
+                        "CLASSIFICATION_UNKNOWN_THRESHOLD",
+                        DEFAULT_THRESHOLD,
+                    )
+                )
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                self._threshold = DEFAULT_THRESHOLD
         return self._threshold
 
     @property
     def threshold_version(self) -> str:
         if self._threshold_version is None:
-            from django.conf import settings
+            try:
+                from django.conf import settings
 
-            self._threshold_version = str(
-                getattr(
-                    settings,
-                    "CLASSIFICATION_THRESHOLD_VERSION",
-                    DEFAULT_THRESHOLD_VERSION,
+                self._threshold_version = str(
+                    getattr(
+                        settings,
+                        "CLASSIFICATION_THRESHOLD_VERSION",
+                        DEFAULT_THRESHOLD_VERSION,
+                    )
                 )
-            )
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                self._threshold_version = DEFAULT_THRESHOLD_VERSION
         return self._threshold_version
 
     @property
     def rules_version(self) -> str:
         if self._rules_version is None:
-            from django.conf import settings
+            try:
+                from django.conf import settings
 
-            self._rules_version = str(
-                getattr(settings, "CLASSIFICATION_RULES_VERSION", RULES_VERSION)
-            )
+                self._rules_version = str(
+                    getattr(
+                        settings, "CLASSIFICATION_RULES_VERSION", RULES_VERSION
+                    )
+                )
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                self._rules_version = RULES_VERSION
         return self._rules_version
 
     # ------------------------------------------------------------------

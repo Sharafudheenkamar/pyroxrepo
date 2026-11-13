@@ -78,11 +78,22 @@ All notable project changes will be recorded here.
     persisted decision; `GET {id}/image/ **200 image/png**`
     (498-byte round-trip); freshly registered second user -> **404**
     on detail and image; anonymous -> **401**.
--   Real OCR/detector inference: **BLOCKED (not PASS)** -- easyocr +
-    ultralytics/torch not installed yet (`ml/requirements.txt`
-    documents source/licence/size; install only when about to run),
-    and PyroX YOLO weights require a real annotated dataset (Phase 4).
-    No synthetic model output is ever produced.
+-   Real EasyOCR inference: **PASSED (live run)** -- `easyocr 1.7.2`
+    (with `torch 2.15.0`, `numpy 2.5.4`) installed into `.venv`;
+    first real read downloaded the detection + recognition models into
+    the user cache and OCR'd a rendered `PET`/`HDPE` marking end to
+    end: two observations (`'PET'` conf 1.0, `'HDPE'` conf 1.0) with
+    source-pixel crop refs, both normalized to resin codes
+    (`letter` match). The run also exposed and fixed a standalone-
+    script robustness bug: lazy settings readers in
+    `ai/{ocr_adapter,yolo_adapter,decision}.py` now fall back to
+    defaults when Django settings are unconfigured (script/CLI
+    context), keeping `py_compile`-level parity between server and
+    script use.
+-   Real YOLO detector inference: **BLOCKED (not PASS)** --
+    `ultralytics` not installed and PyroX YOLO weights require a real
+    annotated dataset (Phase 4). No synthetic model output is ever
+    produced.
 
 ## \[2026-11-13\] Phase 4 -- YOLOv11 dataset and training pipeline
 
