@@ -66,6 +66,21 @@ class PyroXTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs: dict) -> dict:
+        # Login emails are matched case-insensitively: mobile keyboards
+        # frequently auto-capitalize the first letter, which used to
+        # fail with a generic 401. Resolve the stored address first so
+        # the exact USERNAME_FIELD lookup inside authenticate() still
+        # succeeds; unknown addresses are passed through unchanged and
+        # fail exactly as before.
+        email = str(attrs.get(self.username_field, "")).strip()
+        if email:
+            stored = (
+                User.objects.filter(email__iexact=email)
+                .values_list("email", flat=True)
+                .first()
+            )
+            if stored:
+                attrs[self.username_field] = stored
         data = super().validate(attrs)
         data["role"] = self.user.role
         data["first_name"] = self.user.first_name

@@ -88,9 +88,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             label: 'First name',
                             controller: _firstNameController,
                             autofillHints: const [AutofillHints.givenName],
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Required'
-                                : null,
+                            validator: (v) {
+                              final name = v?.trim() ?? '';
+                              if (name.isEmpty) return 'Required';
+                              if (name.length > 150) {
+                                return 'Max 150 characters';
+                              }
+                              return null;
+                            },
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -99,9 +104,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             label: 'Last name',
                             controller: _lastNameController,
                             autofillHints: const [AutofillHints.familyName],
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Required'
-                                : null,
+                            validator: (v) {
+                              final name = v?.trim() ?? '';
+                              if (name.isEmpty) return 'Required';
+                              if (name.length > 150) {
+                                return 'Max 150 characters';
+                              }
+                              return null;
+                            },
                           ),
                         ),
                       ],
@@ -128,9 +138,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       obscureText: true,
                       autofillHints: const [AutofillHints.newPassword],
                       prefixIcon: Icons.lock_outline,
+                      textInputAction: TextInputAction.next,
                       validator: (value) {
-                        if (value == null || value.length < 8) {
-                          return 'At least 8 characters';
+                        final v = value ?? '';
+                        if (v.length < 8) return 'At least 8 characters';
+                        final hasLetter = v.contains(RegExp(r'[A-Za-z]'));
+                        final hasDigit = v.contains(RegExp(r'[0-9]'));
+                        if (!hasLetter || !hasDigit) {
+                          return 'Need at least one letter and one number';
                         }
                         return null;
                       },
@@ -142,6 +157,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       obscureText: true,
                       prefixIcon: Icons.lock_outline,
                       validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Confirm your password';
+                        }
                         if (value != _passwordController.text) {
                           return 'Passwords do not match';
                         }

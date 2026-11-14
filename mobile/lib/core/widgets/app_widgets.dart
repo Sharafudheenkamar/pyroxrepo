@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
 /// Styled text field with label and optional validation.
-class AppTextField extends StatelessWidget {
+///
+/// When [obscureText] is true (password fields) a visibility toggle is
+/// appended so the user can check what they typed -- a common source
+/// of failed sign-ins on mobile keyboards.
+class AppTextField extends StatefulWidget {
   const AppTextField({
     super.key,
     required this.label,
@@ -28,19 +32,39 @@ class AppTextField extends StatelessWidget {
   final bool enabled;
 
   @override
+  State<AppTextField> createState() => _AppTextFieldState();
+}
+
+class _AppTextFieldState extends State<AppTextField> {
+  late bool _obscured = widget.obscureText;
+
+  @override
   Widget build(BuildContext context) {
     return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      obscureText: obscureText,
-      validator: validator,
-      autofillHints: autofillHints,
-      textInputAction: textInputAction,
-      onFieldSubmitted: onFieldSubmitted,
-      enabled: enabled,
+      controller: widget.controller,
+      keyboardType: widget.keyboardType,
+      obscureText: _obscured,
+      validator: widget.validator,
+      autofillHints: widget.autofillHints,
+      textInputAction: widget.textInputAction,
+      onFieldSubmitted: widget.onFieldSubmitted,
+      enabled: widget.enabled,
+      autocorrect: !widget.obscureText,
+      enableSuggestions: !widget.obscureText,
       decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: prefixIcon != null ? Icon(prefixIcon) : null,
+        labelText: widget.label,
+        prefixIcon: widget.prefixIcon != null ? Icon(widget.prefixIcon) : null,
+        suffixIcon: widget.obscureText
+            ? IconButton(
+                tooltip: _obscured ? 'Show password' : 'Hide password',
+                icon: Icon(
+                  _obscured
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+                onPressed: () => setState(() => _obscured = !_obscured),
+              )
+            : null,
         border: const OutlineInputBorder(),
       ),
     );

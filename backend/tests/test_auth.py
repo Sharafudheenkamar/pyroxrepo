@@ -90,6 +90,18 @@ class TokenLifecycleTests(TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["code"], "authentication_failed")
 
+    def test_login_email_is_case_insensitive(self):
+        # Mobile keyboards auto-capitalize; the stored address and the
+        # typed address must authenticate identically.
+        register(self.client, email="Case.User@Example.COM")
+        response = self.login(email="case.user@example.com")
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_login_unknown_email_still_fails(self):
+        response = self.login(email="nobody@example.com")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["code"], "authentication_failed")
+
     def test_refresh_rotates_token(self):
         refresh = self.login().json()["refresh"]
         response = self.client.post(REFRESH_URL, {"refresh": refresh}, format="json")
