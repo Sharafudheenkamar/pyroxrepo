@@ -73,3 +73,6 @@ logs/
 # OS
 Thumbs.db
 .DS_Store
+
+# Session scratch
+.tmp/

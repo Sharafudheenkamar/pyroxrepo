@@ -1261,3 +1261,30 @@ data passed; physical-device smoke **BLOCKED** (no adb device), Docker
 Append a dated entry containing: - Phase/task and status. - Files
 created/changed. - What is implemented. - Commands/tests run and actual
 results. - Blockers/assumptions. - Exact next task.
+## [2026-11-14] Physical-device run - status: DONE (end-to-end verified on device)
+
+- **Phase/task:** Physical-device smoke previously BLOCKED; completed end-to-end (launch + login + key screens + real API traffic) on `RZCT402G2WT` (SM A336E, Android 16/API 36).
+- **Files changed:** none (runtime only; no source edits). `.tmp/` runtime scratch logs git-ignored.
+- **What is running:**
+  - PostgreSQL dev cluster on `127.0.0.1:5440` (already listening).
+  - Django backend `python manage.py runserver 127.0.0.1:8010 --noreload` (background shell); health `GET /api/v1/system/health/` -> 200 `{"status":"ok","service":"pyrox-api"}`.
+  - `adb reverse tcp:8010 tcp:8010` active (`UsbFfs tcp:8010 tcp:8010`).
+  - Flutter debug APK built **with** `--dart-define=API_BASE_URL=http://127.0.0.1:8010`, installed (`adb install -r` -> Success) and launched (`am start -n com.pyrox.pyrox/.MainActivity`, topResumedActivity).
+- **End-to-end device->API verification (backend log, all 200):**
+  - `POST /api/v1/auth/login/` (demo.citizen@pyrox.example, driven via `adb shell input`) + `GET /api/v1/me/` -> app renders "Welcome, Demo Citizen".
+  - Statistics dashboard: `GET /analytics/trends/?days=7` + `GET /analytics/summary/` -> real aggregations (4 reports, 2.50 kg with scale_measured/user_entered/unknown provenance split, status counts).
+  - EcoCredits: `GET /credits/account/` + `/credits/transactions/` + `/credits/rules/` -> balance 12.5000, rule-derived transaction provenance, approved/pending rule states.
+  - Plants: `GET /plants/` -> 3 plants with `(measured)` / `No capacity data recorded` labels.
+  - Report waste form: `GET /waste-categories/` -> full form (photo, weight provenance, condition/contamination, location consent).
+  - Screenshots: `%TEMP%\opencode\pyrox_final_home.png`, `pyrox_final_report_form.png`.
+- **Commands/tests run and actual results:**
+  - `flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8010` -> exit 0, ~174s.
+  - `adb install -r app-debug.apk` -> Success; `am start` -> PID running, topResumedActivity.
+  - UI driven by `uiautomator dump` + `adb shell input tap/text/keyevent` (no manual touch needed).
+- **Lessons:**
+  - **A build without `--dart-define=API_BASE_URL` targets the emulator default `http://10.0.2.2:8010` (app_config.dart) and fails on a physical device with "Could not reach the server" - always pass the dart-define for device runs.**
+  - Keyboard open shifts login-form coordinates between typing and tapping -> dismiss keyboard (`input keyevent 111`) and re-dump before the final tap, or the tap lands on the wrong button.
+  - Per-keystroke DEL spawns get dropped; use one `input keyevent 123 67 67 ...` call. XML puts `hint` after `bounds` - parse per-node, any attribute order.
+  - adb link is flaky on this machine: `adb shell`/`adb reverse` can hang while `adb devices` works; if the device drops after `kill-server`, poll `adb devices` (~90s) until it re-enumerates.
+- **Blockers/assumptions:** Docker build/run and real model training remain BLOCKED (no Docker / no labelled datasets); honest `not_trained`/`not_configured` unchanged.
+- **Next task:** Project complete (Phases 0-11, device run DONE). Optional: repeat walkthrough per `docs/DEMO_GUIDE.md` after any UI change.
