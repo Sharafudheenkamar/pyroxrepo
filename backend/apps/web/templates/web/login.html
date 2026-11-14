@@ -1,0 +1,46 @@
+{% extends "web/base.html" %}
+
+{% block title %}Sign in &middot; PyroX{% endblock %}
+
+{% block content %}
+<section class="auth">
+  <div class="auth-card">
+    <div class="auth-head">
+      <span class="brand-mark" aria-hidden="true">PX</span>
+      <h1>PyroX web dashboard</h1>
+    </div>
+    <p class="muted">Sign in with an <strong>administrator</strong> or
+      <strong>plant manager</strong> account. Citizens and collectors use
+      the PyroX mobile app.</p>
+
+    {% if error %}
+    <p class="alert" role="alert">{{ error }}</p>
+    {% endif %}
+
+    <form method="post" action="{% url 'web:login' %}" autocomplete="on">
+      {% csrf_token %}
+      {% if next %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% endif %}
+
+      <div class="field">
+        <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+        {{ form.email }}
+        {{ form.email.errors }}
+      </div>
+
+      <div class="field">
+        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+        {{ form.password }}
+        {{ form.password.errors }}
+      </div>
+
+      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    </form>
+
+    <p class="note">Role checks happen on the server: a page you are not
+      allowed to open answers <strong>403</strong>, whether or not its
+      link is visible.</p>
+  </div>
+</section>
+{% endblock %}

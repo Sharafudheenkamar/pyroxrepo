@@ -1,0 +1,70 @@
+{% extends "web/base.html" %}
+
+{% block title %}Collection &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Collection requests</h1>
+  <p class="muted">{{ stats.total }} total &middot; {{ stats.open }} open
+     &middot; {{ stats.estimated_kg|floatformat:2 }} kg estimated
+     (user-entered estimate, not a measurement)</p>
+</div>
+
+<section class="card">
+  <h2>By status</h2>
+  <ul class="chips">
+    {% for row in stats.by_status %}
+    <li class="chip"><span>{{ row.label }}</span><strong>{{ row.count }}</strong></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Newest first</h2>
+  {% if requests %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Requested by</th>
+          <th>Status</th>
+          <th>Priority</th>
+          <th class="num">Est. weight (kg)</th>
+          <th>Report</th>
+          <th>Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for request_row in requests %}
+        <tr>
+          <td>{{ request_row.pk }}</td>
+          <td>{{ request_row.requested_by.email }}</td>
+          <td><span class="tag">{{ request_row.get_status_display }}</span></td>
+          <td>{{ request_row.get_priority_display }}</td>
+          <td class="num">
+            {% if request_row.estimated_weight_kg %}
+              {{ request_row.estimated_weight_kg|floatformat:2 }}
+            {% else %}
+              <span class="muted">not given</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if request_row.waste_report %}#{{ request_row.waste_report.pk }}
+            {% else %}<span class="muted">none</span>{% endif %}
+          </td>
+          <td>{{ request_row.created_at|date:"Y-m-d H:i" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if shown < stats.total %}
+  <p class="note">Showing the {{ shown }} newest of {{ stats.total }}
+     requests.</p>
+  {% endif %}
+  {% else %}
+  <p class="empty">No collection requests recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

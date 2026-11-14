@@ -1,0 +1,80 @@
+{% extends "web/base.html" %}
+
+{% block title %}Credit rules &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Credit rules</h1>
+  <p class="muted">{{ total }} version{{ total|pluralize }} &middot;
+     {{ pending }} awaiting administrator approval. Only an approved and
+     active rule may compute credits.</p>
+</div>
+
+<section class="card">
+  {% if rules %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Rule</th>
+          <th>Version</th>
+          <th class="num">Factor</th>
+          <th>Formula</th>
+          <th>Scope</th>
+          <th>State</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rule in rules %}
+        <tr>
+          <td>
+            <strong>{{ rule.name }}</strong>
+            {% if rule.description %}<br><span class="muted">{{ rule.description }}</span>{% endif %}
+          </td>
+          <td>v{{ rule.version }}</td>
+          <td class="num">{{ rule.factor }} {{ rule.quantity_unit }}</td>
+          <td class="mono">{{ rule.formula }}</td>
+          <td>
+            {% if rule.scope_category %}{{ rule.scope_category.name }}
+            {% else %}any category{% endif %}
+          </td>
+          <td>
+            {% if not rule.approved_at %}
+              <span class="tag tag-warn">Awaiting approval</span>
+            {% elif rule.is_active %}
+              <span class="tag tag-ok">Approved &middot; active</span>
+            {% else %}
+              <span class="tag">Approved &middot; superseded</span>
+            {% endif %}
+            {% if rule.approved_at %}
+              <br><span class="muted">
+                {% if rule.approved_by %}by {{ rule.approved_by.email }} &middot; {% endif %}
+                {{ rule.approved_at|date:"Y-m-d H:i" }}
+              </span>
+            {% endif %}
+          </td>
+          <td>
+            {% if not rule.approved_at %}
+            <form method="post" action="{% url 'web:credit-rule-approve' rule.pk %}">
+              {% csrf_token %}
+              <button class="btn btn-primary btn-sm" type="submit">Approve</button>
+            </form>
+            {% else %}
+            <span class="muted">&mdash;</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Approval uses the same server-side service as the API
+     (<code>credits.services.approve_rule</code>): it stamps who and when,
+     activates this version and deactivates older versions of the same
+     rule name.</p>
+  {% else %}
+  <p class="empty">No credit rules defined yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

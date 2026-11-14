@@ -22,7 +22,14 @@ DEBUG = env.bool("DJANGO_DEBUG", default=True)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
-    default=["http://localhost:8000", "http://127.0.0.1:8000"],
+    default=[
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        # Dev server port on this machine is 8010 (8000 is taken) --
+        # needed for the /dashboard/ HTML form posts.
+        "http://localhost:8010",
+        "http://127.0.0.1:8010",
+    ],
 )
 
 INSTALLED_APPS = [
@@ -47,6 +54,9 @@ INSTALLED_APPS = [
     "apps.plants",
     "apps.credits",
     "apps.predictions",
+    # Server-rendered dashboards for administrators / plant managers
+    # (no models, no migrations -- see docs/DECISIONS.md D-006).
+    "apps.web",
 ]
 
 MIDDLEWARE = [
@@ -105,6 +115,9 @@ else:
 
 # --- Auth / users ---
 AUTH_USER_MODEL = "accounts.User"
+# Where @login_required sends anonymous visitors (the /dashboard/ pages
+# use their own explicit redirect, but keep the setting truthful).
+LOGIN_URL = "/dashboard/login/"
 
 # --- Password validation ---
 AUTH_PASSWORD_VALIDATORS = [

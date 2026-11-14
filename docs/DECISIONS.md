@@ -33,12 +33,23 @@ stack.
 -   Constraint: Bottle/object appearance alone does not establish
     polymer type.
 
-### D-006: Admin experience
+### D-006: Admin experience (superseded 2026-11-14)
 
--   Decision: Django Admin first. A separate web dashboard is not
-    assumed until scope is confirmed.
--   Reason: The confirmed frontend is Flutter and a separate web
-    dashboard was not explicitly selected.
+-   Decision (original): Django Admin first. A separate web dashboard is
+    not assumed until scope is confirmed.
+-   Reason (original): The confirmed frontend is Flutter and a separate
+    web dashboard was not explicitly selected.
+-   Superseded by explicit user request: PyroX-branded web dashboards
+    for `administrator` and `plant_manager` now live in
+    `backend/apps/web/`, served as plain Django views at `/dashboard/`
+    (session auth + CSRF), fully separate from the JWT API under
+    `/api/v1/`. A dashboard session grants no API access.
+-   Constraints: the same honesty rules apply -- every figure is a live
+    ORM aggregation or `analytics.services` call made during the
+    request; role checks run on the server for every view (403 for
+    citizens/collectors, admin-only pages for Accounts and Credit
+    rules); approval reuses `credits.services.approve_rule`. Django
+    `/admin/` is still unmounted and has no superuser.
 
 ### D-007: Model training data
 

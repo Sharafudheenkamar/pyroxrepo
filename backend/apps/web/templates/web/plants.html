@@ -1,0 +1,65 @@
+{% extends "web/base.html" %}
+
+{% block title %}Plants &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Pyrolysis plants</h1>
+  <p class="muted">{{ rows|length }} registered &middot;
+     {{ stats.active }} active</p>
+</div>
+
+<section class="card">
+  {% if rows %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Plant</th>
+          <th>Status</th>
+          <th>Address</th>
+          <th class="num">Nameplate (kg/day)</th>
+          <th>Latest capacity snapshot</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><strong>{{ row.plant.name }}</strong></td>
+          <td>
+            <span class="tag {% if row.plant.is_open %}tag-ok{% endif %}">
+              {{ row.plant.get_operating_status_display }}
+            </span>
+          </td>
+          <td>
+            {% if row.plant.address %}{{ row.plant.address }}
+            {% else %}<span class="muted">not given</span>{% endif %}
+          </td>
+          <td class="num">
+            {% if row.plant.daily_capacity_kg %}
+              {{ row.plant.daily_capacity_kg|floatformat:2 }}
+            {% else %}<span class="muted">&mdash;</span>{% endif %}
+          </td>
+          <td>
+            {% if row.latest %}
+              <strong>{{ row.latest.available_kg|floatformat:2 }} kg</strong>
+              on {{ row.latest.snapshot_date }}
+              <span class="tag">{{ row.latest.get_provenance_display }}</span>
+              {% if row.latest.note %}<br><span class="muted">{{ row.latest.note }}</span>{% endif %}
+            {% else %}
+              <span class="muted">No capacity data recorded</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Nameplate capacity is a reference figure, not current
+     availability. Availability comes from the latest snapshot, which
+     carries its own provenance.</p>
+  {% else %}
+  <p class="empty">No plants registered yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1312,3 +1312,33 @@ results. - Blockers/assumptions. - Exact next task.
   - **Live login fix check (restarted `--noreload` server):** mixed-case `Demo.Citizen@Pyrox.Example` -> 200; unknown email -> 401 `authentication_failed`; health -> `{"status":"ok"}`.
 - **Blockers/assumptions:** Docker build/run (no Docker) and real model training (no labelled datasets) remain BLOCKED, never PASS. No web dashboard exists (D-006) - `/admin/` is not mounted and has no superuser; offer still open if the user wants it.
 - **Next task:** Commit this session's changes; then optional follow-ups: mount Django `/admin/` if desired, or further UI refinement per user feedback.
+
+## [2026-11-14] PyroX web dashboards for administrator + plant manager (D-006 superseded) - status: DONE
+
+- **Phase/task:** User request - "i want also build web dashboards (name like app) for admin and manager in django". Build a PyroX-branded, server-rendered dashboard for the two operational roles, with the same honesty rules as the app. `docs/DECISIONS.md` D-006 updated (superseded by the explicit request).
+- **Files created:**
+  - `backend/apps/web/` (no models, no migrations - `apps.analytics` pattern): `__init__.py`, `apps.py`, `forms.py`, `views.py`, `urls.py`, `static/web/dashboard.css`, `templates/web/{base,login,forbidden,overview,collection,plants,review,users,credits}.html`.
+  - `backend/tests/test_web_dashboard.py` - 40 tests.
+- **Files changed:**
+  - `backend/config/urls.py` - `path("dashboard/", include("apps.web.urls"))`, `/` redirects to the dashboard sign-in, module docstring updated.
+  - `backend/config/settings.py` - `apps.web` added to `INSTALLED_APPS`, `LOGIN_URL = "/dashboard/login/"`, `CSRF_TRUSTED_ORIGINS` default now also lists port 8010 (dev server port on this machine; 8000 is taken).
+  - `docs/DECISIONS.md` (D-006), `README.md` (run instructions now point at `/dashboard/`).
+- **What is implemented:**
+  - Pages: `/dashboard/` overview, `/collection/`, `/plants/`, `/review/`, administrator-only `/users/` + `/credits/` + `POST /credits/{id}/approve/`, `/login/`, `POST /logout/`.
+  - Security: `dashboard_required` / `admin_required` guard EVERY view independently (302 to sign-in when anonymous, branded 403 otherwise); the nav bar only hides links. Login is POST + CSRF, case-insensitive (`email__iexact` resolve then `authenticate()`), returns one identical generic message for an unknown email and a wrong password, and is cache-throttled at 10 attempts / 5 min per IP (429; counter cleared by a successful sign-in). Session and JWT realms stay separate: a dashboard session gets 401 on `/api/v1/`.
+  - Honesty: figures come from `analytics.services.dashboard_summary()` / `trends()` or a live ORM aggregate computed in the request; an empty database renders zeros plus empty-state copy; weight provenance (`scale_measured` / `user_entered` / `unknown`) and user-entered collection estimates stay explicitly labelled; stored classifier versions such as `yolo=not_configured|ocr=not_configured` are printed verbatim.
+  - Approval delegates to `credits.services.approve_rule` (the API's service): stamps approver + timestamp, activates that version, deactivates older versions of the same rule name; a second POST leaves history untouched (warning message).
+- **Commands/tests run and actual results:**
+  - `python manage.py check` -> "System check identified no issues (0 silenced)".
+  - `python manage.py test --noinput` -> **Ran 438 tests in 473.995s ... OK, EXITCODE=0** (398 existing + 40 new). Log: `%TEMP%\opencode\pyrox_full_test.log`. New coverage: anonymous redirects, citizen/collector 403 on all 6 pages (with an existing session), manager shared-only, admin all + approve GET = 405, seeded-vs-computed equality for every overview number, empty-DB zeros, queue parity with the API worklist, approval persistence/supersession/idempotence, throttle 401 x10 then 429, CSRF enforced, session-vs-API separation.
+  - **Live verification** against `runserver 127.0.0.1:8010 --noreload` (restarted so the new app registers): `/` -> 302 `/dashboard/login/`; `/dashboard/` -> 302 `.../?next=/dashboard/`; sign-in page 200.
+    - `demo.admin@pyrox.example` -> Operations overview showing live values: 4 reports, 2.500 kg (scale_measured 0.000 / user_entered 2.500 / unknown 0.000), 1 classification job + 1 correction, 11 accounts, 3 plants, zero-filled 30-day activity with bars.
+    - Plants: `Demo Pyrolysis Plant` 500.00 kg snapshot `Measured`, `Smoke Pyro Plant 003609` 400.00 kg `Measured`, `Smoke NoCap Plant 003609` -> "No capacity data recorded".
+    - Credit rules: 3 versions, 0 pending, real states `Approved · Active` / `Approved · Superseded` with approver e-mail + timestamp. Accounts: 11 users, role counts citizen 5 / collector 2 / manager 2 / admin 2.
+    - Collection: 4 total, 1 open, 33.00 kg estimated ("user-entered estimate, not a measurement"), status counts 1/0/0/0/2/1. Review queue: 0 flagged -> honest empty state.
+    - `DEMO.MANAGER@pyrox.example` (mixed case) -> 200 overview; nav shows only Overview/Collection/Plants/Review queue; `/dashboard/users/` -> branded 403 "Access refused" naming the signed-in plant manager.
+    - `demo.citizen@pyrox.example` -> 403 on the sign-in form ("This account does not have web dashboard access"), no session cookie created, next request still redirected to sign-in.
+    - Logout -> flash "You have been signed out." + redirect; overview afterwards -> 302. Screenshots: `%TEMP%\opencode-browser-*\0\screenshot.png` (overview, plants, credit rules, citizen refusal, manager 403).
+  - **Bugs found and fixed during verification:** (1) multi-line `{# ... #}` comments are NOT stripped by Django's template lexer and were printing as visible page text -> rewritten single-line; (2) narrow viewports squeezed data tables into three-line cells -> `.scroll .table { min-width }` plus non-wrapping monospace dates; (3) "report(s)" copy -> `pluralize`.
+- **Blockers/assumptions:** Docker build/run (no Docker) and real model training (no labelled datasets) remain BLOCKED, never PASS. Django `/admin/` is still unmounted and has no superuser (the original "Django Admin first" half of D-006 is not implemented - offer still open). The login throttle uses the process-local cache (locmem), so a multi-worker deployment would need a shared cache for the same per-IP limit.
+- **Next task:** Commit this session's changes; optional follow-ups: mount `/admin/` with a superuser, or dashboard style/behaviour tweaks on feedback.

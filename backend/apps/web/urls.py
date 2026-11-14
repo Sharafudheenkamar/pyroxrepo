@@ -1,0 +1,28 @@
+"""URL routes for the server-rendered dashboards (``/dashboard/``).
+
+Everything is a plain Django view + session auth + CSRF token; the JWT
+API under ``/api/v1/`` shares no route, no auth mechanism and no
+template with these pages.
+"""
+from django.urls import path
+
+from . import views
+
+app_name = "web"
+
+urlpatterns = [
+    path("", views.overview, name="overview"),
+    path("login/", views.login_view, name="login"),
+    path("logout/", views.logout_view, name="logout"),
+    path("collection/", views.collection, name="collection"),
+    path("plants/", views.plants, name="plants"),
+    path("review/", views.review_queue, name="review"),
+    # Administrator-only pages (also guarded inside the views).
+    path("users/", views.users, name="users"),
+    path("credits/", views.credits, name="credits"),
+    path(
+        "credits/<int:pk>/approve/",
+        views.credit_rule_approve,
+        name="credit-rule-approve",
+    ),
+]

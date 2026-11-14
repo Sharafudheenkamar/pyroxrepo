@@ -1,5 +1,12 @@
-"""Root URL configuration. All API routes live under /api/v1/."""
+"""Root URL configuration.
+
+* ``/api/v1/`` -- JSON API for the Flutter app (JWT auth).
+* ``/dashboard/`` -- server-rendered pages for administrators and plant
+  managers (session auth + CSRF, docs/DECISIONS.md D-006).
+* ``/`` -- convenience redirect to the dashboard sign-in page.
+"""
 from django.urls import include, path
+from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from config.views import health, ready
@@ -9,6 +16,8 @@ handler405 = "config.api.json_405"
 handler500 = "config.api.json_500"
 
 urlpatterns = [
+    path("", RedirectView.as_view(pattern_name="web:login"), name="home"),
+    path("dashboard/", include("apps.web.urls")),
     path("api/v1/system/health/", health, name="system-health"),
     path("api/v1/system/ready/", ready, name="system-ready"),
     path("api/v1/schema/", SpectacularAPIView.as_view(), name="schema"),

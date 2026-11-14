@@ -1,0 +1,66 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}PyroX web dashboard{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'web/dashboard.css' %}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{% url 'web:overview' %}">
+    <span class="brand-mark" aria-hidden="true">PX</span>
+    <span class="brand-name">PyroX</span>
+    <span class="brand-sub">web dashboard</span>
+  </a>
+
+  {# Role gate mirrors the server check; every view is guarded again. #}
+  {% if user.is_administrator or user.is_plant_manager %}
+  <nav class="nav" aria-label="Sections">
+    <a href="{% url 'web:overview' %}"
+       class="{% if request.resolver_match.url_name == 'overview' %}active{% endif %}">Overview</a>
+    <a href="{% url 'web:collection' %}"
+       class="{% if request.resolver_match.url_name == 'collection' %}active{% endif %}">Collection</a>
+    <a href="{% url 'web:plants' %}"
+       class="{% if request.resolver_match.url_name == 'plants' %}active{% endif %}">Plants</a>
+    <a href="{% url 'web:review' %}"
+       class="{% if request.resolver_match.url_name == 'review' %}active{% endif %}">Review queue</a>
+    {% if user.is_administrator %}
+    <a href="{% url 'web:users' %}"
+       class="{% if request.resolver_match.url_name == 'users' %}active{% endif %}">Accounts</a>
+    <a href="{% url 'web:credits' %}"
+       class="nav-admin{% if request.resolver_match.url_name == 'credits' %} active{% endif %}">Credit rules</a>
+    {% endif %}
+  </nav>
+  <div class="whoami">
+    <span class="chip chip-role">{{ user.get_role_display }}</span>
+    <span class="whoami-email">{{ user.email }}</span>
+    <form method="post" action="{% url 'web:logout' %}">
+      {% csrf_token %}
+      <button class="btn btn-ghost btn-sm" type="submit">Sign out</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+
+{% if messages %}
+<div class="flash-wrap">
+  {% for message in messages %}
+  <div class="flash flash-{{ message.tags }}" role="status">{{ message }}</div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<main class="main">
+{% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  <p>Every figure on this page is aggregated live from the database when
+     the page is requested &mdash; nothing here is cached, seeded or
+     hardcoded. Weights keep their provenance (measured, self-reported,
+     unknown) and are never merged.</p>
+</footer>
+</body>
+</html>

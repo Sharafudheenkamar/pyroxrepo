@@ -1,0 +1,160 @@
+{% extends "web/base.html" %}
+
+{% block title %}Overview &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Operations overview</h1>
+  <p class="muted">Aggregated {{ generated_at }} &middot; {{ summary.integrity.source }}</p>
+</div>
+
+{# --- headline figures: every value computed during this request ---- #}
+<section class="kpis">
+  <article class="card kpi">
+    <h2>Waste reports</h2>
+    <p class="big">{{ summary.reports.total }}</p>
+    <p class="muted">{{ summary.classifications.total }} classification
+       job{{ summary.classifications.total|pluralize }} &middot;
+       {{ summary.corrections.total }}
+       correction{{ summary.corrections.total|pluralize }}</p>
+  </article>
+
+  <article class="card kpi">
+    <h2>Reported weight</h2>
+    <p class="big">{{ summary.weight.total_reported_kg|floatformat:3 }}<span>kg</span></p>
+    <p class="muted">{{ summary.weight.reports_with_weight }}
+       report{{ summary.weight.reports_with_weight|pluralize }} with a
+       weight</p>
+  </article>
+
+  <article class="card kpi">
+    <h2>Collection requests</h2>
+    <p class="big">{{ collection.open }}<span>open</span></p>
+    <p class="muted">{{ collection.total }} total &middot;
+       {{ collection.estimated_kg|floatformat:2 }} kg estimated
+       (user-entered, not measured)</p>
+  </article>
+
+  <article class="card kpi">
+    <h2>Plants &amp; review</h2>
+    <p class="big">{{ plants.total }}</p>
+    <p class="muted">{{ plants.active }} active &middot;
+       {{ review_queue_count }} job{{ review_queue_count|pluralize }}
+       awaiting human review</p>
+  </article>
+
+  {% if user.is_administrator %}
+  <article class="card kpi kpi-admin">
+    <h2>Accounts</h2>
+    <p class="big">{{ user_count }}</p>
+    <p class="muted">{{ pending_rules }} of {{ rule_count }} credit rule
+       version{{ rule_count|pluralize }} awaiting approval</p>
+  </article>
+  {% endif %}
+</section>
+
+<div class="grid">
+  {# --- provenance is shown, never merged --------------------------- #}
+  <section class="card">
+    <h2>Weight by provenance</h2>
+    <table class="table">
+      <thead>
+        <tr><th>Source</th><th class="num">Kilograms</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="tag tag-ok">scale_measured</span> measured</td>
+          <td class="num">{{ summary.weight.by_source_kg.scale_measured|floatformat:3 }}</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-warn">user_entered</span> self-reported</td>
+          <td class="num">{{ summary.weight.by_source_kg.user_entered|floatformat:3 }}</td>
+        </tr>
+        <tr>
+          <td><span class="tag">unknown</span> provenance</td>
+          <td class="num">{{ summary.weight.by_source_kg.unknown|floatformat:3 }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note">{{ summary.weight.note }}</p>
+  </section>
+
+  <section class="card">
+    <h2>Reports by status</h2>
+    <ul class="list">
+      {% for status, count in summary.reports.by_status.items %}
+      <li><span>{{ status|capfirst }}</span><strong>{{ count }}</strong></li>
+      {% endfor %}
+    </ul>
+    {% if summary.reports.uncategorised %}
+    <p class="muted">{{ summary.reports.uncategorised }}
+       uncategorised report{{ summary.reports.uncategorised|pluralize }}.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Reports by category</h2>
+    {% if summary.reports.by_category %}
+    <ul class="list">
+      {% for row in summary.reports.by_category %}
+      <li><span>{{ row.category }}</span><strong>{{ row.count }}</strong></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">No report has a category yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Classifier provenance</h2>
+    {% if model_versions %}
+    <ul class="list list-mono">
+      {% for row in model_versions %}
+      <li><span>{{ row.model_version }}</span><strong>{{ row.n }}</strong></li>
+      {% endfor %}
+    </ul>
+    <p class="note">Stored adapter state, shown verbatim. A model that is
+       not trained reports <code>not_trained</code> /
+       <code>not_configured</code> &mdash; it is never replaced by a
+       synthetic prediction.</p>
+    {% else %}
+    <p class="empty">No classification jobs yet.</p>
+    {% endif %}
+  </section>
+
+  {# --- daily activity: counts + bars sized from the same counts ---- #}
+  <section class="card card-wide">
+    <h2>Daily activity, last {{ trends.days }} days</h2>
+    <p class="muted">{{ trends.date_from }} &rarr; {{ trends.date_to }}
+       &middot; {{ trends.totals.reports }}
+       report{{ trends.totals.reports|pluralize }} &middot;
+       {{ trends.totals.classifications }}
+       classification{{ trends.totals.classifications|pluralize }}</p>
+    <div class="scroll">
+      <table class="table table-activity">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th class="num">Reports</th>
+            <th class="bar-col"><span class="sr-only">Relative volume</span></th>
+            <th class="num">Classifications</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for point in trend_rows %}
+          <tr>
+            <td class="mono">{{ point.date }}</td>
+            <td class="num">{{ point.reports }}</td>
+            <td class="bar-col">
+              <span class="bar bar-reports" style="width: {{ point.reports_pct }}%"></span>
+              <span class="bar bar-jobs" style="width: {{ point.classifications_pct }}%"></span>
+            </td>
+            <td class="num">{{ point.classifications }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "web/base.html" %}
+
+{% block title %}403 &middot; PyroX{% endblock %}
+
+{% block content %}
+<section class="auth">
+  <div class="auth-card">
+    <p class="code">403</p>
+    <h1>Access refused</h1>
+    <p>The PyroX web dashboard is limited to <strong>administrator</strong>
+      and <strong>plant manager</strong> accounts. This check runs on the
+      server for every page, so hiding a link would never have helped.</p>
+
+    {% if user.is_authenticated %}
+    <p class="muted">Signed in as {{ user.email }}
+      ({{ user.get_role_display }}).</p>
+    <form method="post" action="{% url 'web:logout' %}">
+      {% csrf_token %}
+      <button class="btn btn-ghost" type="submit">Sign out</button>
+    </form>
+    {% else %}
+    <a class="btn btn-primary" href="{% url 'web:login' %}">Back to sign in</a>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

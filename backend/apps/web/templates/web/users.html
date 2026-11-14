@@ -1,0 +1,59 @@
+{% extends "web/base.html" %}
+
+{% block title %}Accounts &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Accounts</h1>
+  <p class="muted">{{ total }} registered
+     account{{ total|pluralize }} &middot; this page is administrator-only
+     (403 for every other role).</p>
+</div>
+
+<section class="card">
+  <h2>By role</h2>
+  <ul class="chips">
+    {% for row in role_counts %}
+    <li class="chip"><span>{{ row.label }}</span><strong>{{ row.n }}</strong></li>
+    {% endfor %}
+  </ul>
+  <p class="note">Roles other than citizen are assigned by an
+     administrator; self-registration always creates a citizen.</p>
+</section>
+
+<section class="card">
+  <h2>All accounts</h2>
+  {% if users %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Email</th>
+          <th>Name</th>
+          <th>Role</th>
+          <th>Active</th>
+          <th>Joined (UTC)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for account in users %}
+        <tr>
+          <td>{{ account.email }}</td>
+          <td>{{ account.first_name }} {{ account.last_name }}</td>
+          <td>
+            <span class="tag {% if account.is_administrator %}tag-admin{% elif account.is_plant_manager %}tag-manager{% endif %}">
+              {{ account.get_role_display }}
+            </span>
+          </td>
+          <td>{% if account.is_active %}yes{% else %}no{% endif %}</td>
+          <td>{{ account.date_joined|date:"Y-m-d" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No accounts registered yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

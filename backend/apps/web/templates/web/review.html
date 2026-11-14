@@ -1,0 +1,53 @@
+{% extends "web/base.html" %}
+
+{% block title %}Review queue &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Classification review queue</h1>
+  <p class="muted">{{ total }} flagged
+     job{{ total|pluralize }} awaiting a human correction, oldest first.
+     Corrections are recorded as separate immutable review events, so the
+     original prediction stays untouched.</p>
+</div>
+
+<section class="card">
+  {% if jobs %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Job</th>
+          <th>Submitted by</th>
+          <th>Predicted category</th>
+          <th>Evidence</th>
+          <th>Classifier version</th>
+          <th>Flagged at</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in jobs %}
+        <tr>
+          <td>#{{ job.pk }}</td>
+          <td>{{ job.user.email }}</td>
+          <td>
+            {{ job.predicted_category }}
+            {% if job.is_unknown %}<span class="tag tag-warn">unknown</span>{% endif %}
+          </td>
+          <td>{{ job.get_evidence_status_display }}</td>
+          <td class="mono">{{ job.model_version }}</td>
+          <td>{{ job.created_at|date:"Y-m-d H:i" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if shown < total %}
+  <p class="note">Showing the {{ shown }} oldest of {{ total }} queued
+     jobs.</p>
+  {% endif %}
+  {% else %}
+  <p class="empty">Nothing is waiting for human review.</p>
+  {% endif %}
+</section>
+{% endblock %}
