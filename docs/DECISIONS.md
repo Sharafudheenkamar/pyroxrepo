@@ -241,11 +241,47 @@ stack.
     the production database. Rate limits use the local cache backend;
     multi-host deployments must point throttling at Redis first.
 
+### D-021: First training dataset (TrashNet++) and its honest class mapping
+
+-   Decision: The YOLO baseline trains on **TrashNet++** (CC BY 4.0;
+    Mendeley DOI 10.17632/mr67c82zw7.2, GitHub
+    `AbdullahAlNoman20/TrashNet` commit `d77c18c0`), converted by the
+    deterministic, tested `ml/scripts/convert_trashnetpp.py` into
+    `ml/datasets/trashnetpp_pyrox` (2,600 images / 6,585 boxes;
+    train 1,825 / val 515 / test 260 inherited from the source).
+    Because the source's single `Plastics` class mixes bottles,
+    baskets, plates and basins with no sub-labels, the dataset uses a
+    **2-class subset** of the fixed map -- `0 other_plastic_object`,
+    `1 non_plastic_unknown` (guide section 6 subset rule) -- with the
+    six non-plastic source classes collapsing into
+    `non_plastic_unknown`. Full record: `docs/DATASET_CARD_TRASHNETPP.md`.
+-   Reason: No public dataset offers verified per-box PyroX 6-class or
+    resin ground truth; inventing sub-labels would violate the
+    no-fake-data rule (guide section 1). Visual sampling of annotated
+    crops (saved under `%TEMP%\opencode\trashnetpp_samples\`) is the
+    evidence behind the mapping. `validate_dataset.py` passes with
+    exit 0 (0 errors, 0 warnings) and `train_yolo.py --dry-run`
+    passes pre-flight; the converter's own 13 unit tests plus the
+    existing 72 ML tests pass (85 total, exit 0).
+-   Constraint: The trained detector can only separate
+    "plastic object" from "non-plastic/unknown" -- every plastic
+    prediction arrives as `other_plastic_object`, so the 6-class map
+    needs PyroX-annotated data (review corrections) before it can be
+    claimed. `decision.py`'s non-plastic check matches on **label**
+    (OR with `NON_PLASTIC_CLASS_IDS={5}`), so the renumbered ID 1 in
+    this dataset is handled by the label branch -- verified, not
+    assumed. Metrics measured on this dataset must never be presented
+    as performance on PyroX users' own photos (domain shift, card
+    section 6). CC BY 4.0 attribution is recorded in the card;
+    Ultralytics remains AGPL-3.0.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.
 -   Map/routing provider and API keys.
 -   Notification provider.
 -   Local bin colour rules and target region.
--   Dataset sources and final class taxonomy.
+-   ~~Dataset sources and final class taxonomy.~~ -- resolved by
+    D-021 (TrashNet++, 2-class subset of the fixed 6-class map; full
+    6-class taxonomy still needs PyroX-annotated data).
 -   Whether a separate web-based admin dashboard is required.
