@@ -20,7 +20,15 @@ seed: 42
 deterministic: true
 
 # Schedule / sizing -- starting points only.
-epochs: 100
+# 2026-11-17: epochs 100 -> 30 by user decision after MEASURED timing on
+# this machine (4-core i5-1135G7, CPU only): ~33 s/iteration x 115
+# iterations/epoch at 640 px = ~63 min training + ~10-15 min validation
+# per epoch, so 100 epochs projected ~5.2-5.5 days at 100% CPU. The
+# original 100-epoch run was started and stopped during epoch 1 (no
+# weights were ever saved; artifacts never created). 30 epochs projects
+# ~1.5-1.6 days. Seed/determinism unchanged; real held-out metrics come
+# from ml/scripts/eval_yolo.py on the test split after training.
+epochs: 30
 imgsz: 640
 batch: 16
 
