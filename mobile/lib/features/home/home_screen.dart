@@ -491,14 +491,19 @@ class _SecondaryTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(module.icon, color: style.from, size: 24),
-              const SizedBox(height: 8),
-              Text(
-                module.label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurface,
+              const SizedBox(height: 6),
+              // Flexible so a 2-line label (or a larger system font
+              // scale) can never overflow the fixed grid cell height
+              // (observed: 1.4 px RenderFlex overflow on device).
+              Flexible(
+                child: Text(
+                  module.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
                 ),
               ),
             ],

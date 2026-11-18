@@ -48,8 +48,10 @@ stack.
     ORM aggregation or `analytics.services` call made during the
     request; role checks run on the server for every view (403 for
     citizens/collectors, admin-only pages for Accounts and Credit
-    rules); approval reuses `credits.services.approve_rule`. Django
-    `/admin/` is still unmounted and has no superuser.
+    rules); approval reuses `credits.services.approve_rule`. Django's
+    built-in `/admin/` is mounted separately and retains its default
+    active/staff access checks; the dashboard link appears only for
+    administrator-role staff users.
 
 ### D-007: Model training data
 
@@ -66,7 +68,7 @@ stack.
 -   Reason: Matches the mandated structure; app-per-domain keeps
     boundaries aligned with `docs/SYSTEM_ARCHITECTURE.md` §3.
 
-### D-009: Local database strategy (Phase 0 environment finding)
+### D-009: Local database strategy (superseded 2026-11-17 by D-022)
 
 -   Finding: The dev machine has PostgreSQL 17 and 18 services running
     locally, but `pg_hba.conf` uses `scram-sha-256` and the `postgres`
@@ -274,6 +276,71 @@ stack.
     as performance on PyroX users' own photos (domain shift, card
     section 6). CC BY 4.0 attribution is recorded in the card;
     Ultralytics remains AGPL-3.0.
+
+### D-022: SQLite is the default local database; PostgreSQL remains opt-in
+
+-   Decision: Use SQLite at `backend/db.sqlite3` by default for local
+    development. PostgreSQL remains supported when
+    `DATABASE_ENGINE=postgresql` is explicitly set; Docker Compose
+    selects it explicitly.
+-   Reason: The user requested SQLite. Django migrations and ORM usage
+    remain portable, while SQLite removes the requirement to run a
+    database service for local setup.
+-   Data-safety constraint: Changing engines does not copy records.
+    Existing PostgreSQL data must be backed up and exported/imported
+    using the procedure in `docs/DEPLOYMENT_GUIDE.md`; retain the
+    PostgreSQL database and backup until row counts and application
+    behaviour are verified on SQLite. No automated destructive cutover
+    is performed. The former `USE_SQLITE_FALLBACK` switch is no longer
+    consulted.
+
+### D-023: Over-precise numeric input is rounded at the API boundary
+
+-   Decision: All user-facing decimal inputs whose precision exceeds the
+    column precision (GPS coordinates, location accuracy, weight and
+    capacity values) are ROUNDED (half-up to the declared
+    `decimal_places`) by a shared `RoundedDecimalField`
+    (`backend/apps/core/fields.py`) BEFORE DRF precision validation.
+    Applied to waste reports (create/update), collection requests
+    (create), plant writes and capacity snapshots.
+-   Reason: Real device GPS fixes and keyboards deliver far more
+    decimals than the columns store (e.g. `17.441067481999999`). Plain
+    DRF fields rejected these with HTTP 400
+    "Ensure that there are no more than 6 decimal places.", which broke
+    citizen collection-request uploads for values that were valid.
+-   Constraint: Rounding must never mask invalid data. Range checks
+    (`min_value`/`max_value`, re-declared wherever fields are made
+    explicit), `max_digits` and the model's `full_clean()` rules are
+    unchanged and still reject out-of-range input with 400. Regression
+    tests: `backend/tests/test_numeric_rounding.py`.
+
+### D-024: YOLO weights are located by `YOLO_WEIGHTS_PATH` (repo-relative default)
+
+-   Decision: The backend locates trained YOLO weights via the
+    `YOLO_WEIGHTS_PATH` environment variable, defaulting to
+    `ml/artifacts/yolo11n_baseline/best.pt` (the documented output of
+    `ml/scripts/train_yolo.py`) resolved against the repository root.
+    Relative paths never depend on the server's working directory.
+-   Reason: `.env`/`.env.example` previously documented a
+    `YOLO_MODEL_PATH` key that no code read, so the adapter always saw
+    an empty path (`not_configured`) even after training produced
+    weights. `train_yolo.py` now also resolves a relative `project`
+    from the config against the repo root (ultralytics would otherwise
+    nest it under its own runs directory and the script reported "no
+    weight files" after a successful run).
+-   Status semantics (unchanged, honest): empty path →
+    `not_configured`; path set but file missing → `not_trained`; file
+    present + ultralytics importable → `ready`. While training runs the
+    backend reports `not_trained` and decisions degrade to
+    `incomplete`/`manual_intake`, never a synthetic prediction.
+-   Dead keys removed from `.env.example`:
+    `YOLO_MODEL_PATH`, `CLASSIFICATION_MIN_YOLO_CONFIDENCE`,
+    `CLASSIFICATION_MIN_OCR_CONFIDENCE`,
+    `CLASSIFICATION_PROVISIONAL_THRESHOLD`, `OCR_ENABLED`,
+    `RECYCLABILITY_MODEL_PATH` (never read). Real knobs:
+    `CLASSIFICATION_UNKNOWN_THRESHOLD`, `CLASSIFICATION_THRESHOLD_VERSION`,
+    `CLASSIFICATION_RULES_VERSION`, `YOLO_CONFIDENCE_THRESHOLD`,
+    `OCR_LANGUAGES`.
 
 ## Pending decisions
 

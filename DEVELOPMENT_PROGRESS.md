@@ -1,8 +1,10 @@
 # PyroX Development Progress
 
 **Project:** PyroX -- An AI-Driven Pyrolysis Management System\
-**Repository status:** Phases 0-11 complete (backend foundation on
-PostgreSQL; Flutter foundation + waste reporting running on a physical
+**Repository status:** Phases 0-11 complete (backend foundation;
+SQLite is now the local default and PostgreSQL remains supported;
+existing PostgreSQL data transfer is blocked pending source access;
+Flutter foundation + waste reporting running on a physical
 Android device; YOLOv11 pipeline + OCR/hybrid rule engine with honest
 unavailable states and a persisted classification API; Random Forest
 suitability pipeline with honest `not_trained` state and labelled rule
@@ -21,10 +23,12 @@ baseline forecasts over real persisted series with TFT honestly
 methodology; Phase 11 closes with end-to-end + security regression
 tests, a written hardening review, performance indexes, Docker/
 deployment config, a verified backup/restore drill, monitoring notes
-and an idempotent honest demo seed + guide). Physical-device smoke and
-Docker build remain BLOCKED (no device attached / no Docker) --
+and an idempotent honest demo seed + guide). Physical-device smoke is
+DONE (Samsung SM A336E, Android 16 - full module walkthrough +
+decimal-fix flows verified end-to-end on 2026-11-18, see the
+[2026-11-18] entry); Docker build remains BLOCKED (no Docker) --
 recorded as BLOCKED, never PASS.\
-**Last updated:** 2026-11-14\
+**Last updated:** 2026-11-18\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
 documentation.
@@ -1366,3 +1370,60 @@ results. - Blockers/assumptions. - Exact next task.
   - **Bugs found and fixed during verification:** (1) multi-line `{# ... #}` comments are NOT stripped by Django's template lexer and were printing as visible page text -> rewritten single-line; (2) narrow viewports squeezed data tables into three-line cells -> `.scroll .table { min-width }` plus non-wrapping monospace dates; (3) "report(s)" copy -> `pluralize`.
 - **Blockers/assumptions:** Docker build/run (no Docker) and real model training (no labelled datasets) remain BLOCKED, never PASS. Django `/admin/` is still unmounted and has no superuser (the original "Django Admin first" half of D-006 is not implemented - offer still open). The login throttle uses the process-local cache (locmem), so a multi-worker deployment would need a shared cache for the same per-IP limit.
 - **Next task:** Commit this session's changes; optional follow-ups: mount `/admin/` with a superuser, or dashboard style/behaviour tweaks on feedback.
+## [2026-11-17] Switch backend database to SQLite - status: BLOCKED (data transfer)
+
+- **Phase/task:** User requested switching the Django backend database to SQLite without losing existing data.
+- **Files changed:** `backend/config/settings.py`, `.env.example`, `docker-compose.yml`, `README.md`, `docs/DECISIONS.md`, `docs/DEPLOYMENT_GUIDE.md`, and this progress file.
+- **Implementation summary:** SQLite is the default (`backend/db.sqlite3`); `DATABASE_ENGINE=postgresql` explicitly selects PostgreSQL, and Docker Compose sets that value. Added a backup-first PostgreSQL fixture export / staging SQLite import procedure with per-model count comparison, `PRAGMA integrity_check`, media-preservation notes, and a guarded cutover. D-022 records the decision and supersedes D-009. The fresh SQLite database currently has 0 users and 7 seeded waste categories.
+- **Tests/commands executed (actual results):** `manage.py check` -> no issues; `manage.py migrate --noinput` -> all migrations applied to SQLite; `manage.py test --noinput` -> **438 tests OK** (533.701 seconds); `PRAGMA integrity_check` -> `ok`; `git diff --check` -> clean. Effective `DATABASES['default']['ENGINE']` -> `django.db.backends.sqlite3`.
+- **Blockers/assumptions:** The existing PostgreSQL source was not reachable at `127.0.0.1:5440` (TCP probe false); the read-only migration-status probe hung and was stopped. No export or import was attempted, so no PostgreSQL data was modified or lost, but its records are not yet present in SQLite. Complete the documented transfer once the original PostgreSQL source is available; preserve the source and backup until count verification and app checks pass.
+- **Next task:** Start or reconnect the original PostgreSQL instance, back it up, follow the SQLite transfer procedure in `docs/DEPLOYMENT_GUIDE.md`, and verify source-vs-fixture-vs-SQLite counts before cutover.
+
+## [2026-11-17] Add Django Admin option to admin dashboard - status: DONE
+
+- **Phase/task:** User requested an option in the PyroX administrator dashboard to open Django's default admin panel.
+- **Files changed:** `backend/config/urls.py`, `backend/apps/web/templates/web/base.html`, `backend/tests/test_web_dashboard.py`, `docs/DECISIONS.md`, `docs/DEPLOYMENT_GUIDE.md`, `README.md`, and this progress file.
+- **Findings:** `django.contrib.admin` is installed and the custom `UserAdmin` plus domain model admins are registered, but `/admin/` is not mounted. Django Admin uses the built-in active + `is_staff` access gate. The PyroX `administrator` role alone does not grant `is_staff`; `createsuperuser` sets administrator role and Django staff/superuser flags.
+- **Implementation summary:** Mounted Django Admin at `/admin/`. Added a `Django Admin` dashboard navigation link for active session users who have the administrator role and `is_staff`; Django's built-in checks still enforce active/staff status and model permissions. Documented initial access via `createsuperuser`.
+- **Tests/commands executed (actual results):** `manage.py check` -> no issues; `manage.py test tests.test_web_dashboard --noinput` -> **42 tests OK** (193.982 seconds), including anonymous/non-staff denial, staff superuser access, and conditional dashboard navigation; `git diff --check` -> clean.
+- **Blockers/assumptions:** Existing non-staff administrator accounts do not gain Django Admin access automatically. A superuser must grant staff status, and model permissions remain Django's standard boundary; role-based accounts are not silently promoted to superusers.
+- **Next task:** Run `python manage.py createsuperuser` on the intended database if there is not already a staff superuser, then open `/admin/` or use the dashboard link.
+
+## [2026-11-18] Citizen decimal-places upload fix, YOLO weights wiring + training relaunch - status: DONE (backend/API live-verified; physical-device smoke DONE)
+
+- **Phase/task:** User reported citizens cannot upload a collection request ("Ensure that there are no more than 6 decimal places."), asked to classify waste with YOLO instead of full manual verification, to explain the working flow, and to run the tests. Also relaunched the 30-epoch TrashNet++ YOLO training that a server restart had killed in epoch 1 (no weights were ever saved).
+- **Files created:**
+  - `backend/apps/core/` (`__init__.py`, `fields.py`) - shared `RoundedDecimalField`: quantizes input (half-up) to the declared `decimal_places` BEFORE DRF precision validation, so high-precision device GPS/keyboard input is stored rounded instead of rejected; range (`min_value`/`max_value`), `max_digits` and `full_clean()` checks are unchanged and still 400 on genuinely invalid values.
+  - `backend/tests/test_numeric_rounding.py` - 8 regression tests (collection create high-precision/rounding + out-of-range + below-minimum; waste create/patch rounding + out-of-range; plant write rounding + out-of-range).
+- **Files changed:**
+  - `backend/apps/waste/serializers.py` - create+update: lat/lng now rounded fields; `location_accuracy_m` (7,1) and `weight_value` (10,3) declared explicitly as rounded (they were auto-generated and had the same bug class).
+  - `backend/apps/collection/serializers.py` - create: explicit rounded `latitude`/`longitude`/`location_accuracy_m`/`estimated_weight_kg` with the model's range/minimum validators re-attached (validation not weakened).
+  - `backend/apps/plants/serializers.py` - `PlantWriteSerializer` lat/lng/daily_capacity_kg and `CapacitySnapshotCreateSerializer` available_kg/total_kg rounded (same bug class for manager inputs).
+  - `backend/config/settings.py` - `YOLO_WEIGHTS_PATH` default `ml/artifacts/yolo11n_baseline/best.pt`, resolved against `REPO_ROOT` when relative (adapter `Path.is_file()` must not depend on the CWD).
+  - `.env.example` - dead keys replaced with the real knobs: `YOLO_MODEL_PATH` -> `YOLO_WEIGHTS_PATH` + `YOLO_CONFIDENCE_THRESHOLD`, `CLASSIFICATION_MIN_*`/`CLASSIFICATION_PROVISIONAL_THRESHOLD` -> `CLASSIFICATION_UNKNOWN_THRESHOLD`/`CLASSIFICATION_THRESHOLD_VERSION`/`CLASSIFICATION_RULES_VERSION`, `OCR_ENABLED` -> `OCR_LANGUAGES` (none of the old names were ever read by the backend; `RECYCLABILITY_MODEL_PATH` also dead).
+  - `backend/tests/test_classification_api.py` - unconfigured-path test now forces `YOLO_WEIGHTS_PATH=""` (settings default changed), plus a new honest `not_trained` test for a configured-but-missing weights file.
+  - `ml/scripts/train_yolo.py` - `resolve_project()` helper: a relative `project` from the config is resolved against the repo root, because ultralytics nests relative projects under ITS OWN runs directory while the script writes metadata/reads weights at `project/name` (would have reported "training finished but produced no weight files" after a real run). Regression tests x3.
+  - `ml/tests/test_train_eval_refusal.py` - 3 new path-resolution tests; one pre-existing test made environment-aware now that ultralytics is installed (garbage weights -> EXIT 1 honest failure instead of assuming ImportError).
+  - `docs/DECISIONS.md` - D-023 (rounding at the API boundary, constraint: never masks invalid data) and D-024 (`YOLO_WEIGHTS_PATH`, status semantics, dead keys). Also carries the uncommitted D-022/D-009 text from the earlier SQLite session.
+  - `mobile/lib/features/home/home_screen.dart` - `_SecondaryTile` fixed after a REAL on-device RenderFlex overflow (1.4 px bottom, caught by the debug build's rendering exception): gap 8 -> 6 and the 2-line label wrapped in `Flexible` so larger system font scales can never overflow the fixed grid cell.
+- **What is implemented:**
+  - Rounding is applied at the API boundary (the layer that was rejecting valid input), before DRF validators and before the model `full_clean()` in `CollectionRequestCreateSerializer.validate()`.
+  - YOLO wiring: settings default path + repo-relative resolution, so once `ml/artifacts/yolo11n_baseline/best.pt` exists the adapter flips `not_trained` -> `ready` with zero config; while training runs the pipeline honestly reports `not_trained` and degrades to `incomplete`/`manual_intake`, never a synthetic prediction.
+  - Training relaunch: same config (30 epochs, 640 px, batch 16, seed 42, deterministic), `save_dir` verified in the log as `D:\2026 projects\pyrox\ml\artifacts\yolo11n_baseline` (the path fix), dataset pre-validated (1,825 train / 515 val images). Duplicate leftover train/test processes from killed shells were terminated first (CPU was at 96% with 4 competing runs).
+  - Working flow (documented for the user): upload -> size/sniff validation -> YOLO detect (if `ready`) -> OCR over YOLO regions (if available) -> hybrid decision engine (evidence provenance recorded, thresholds versioned) -> auto category when evidence is sufficient/confident, otherwise `needs_human_review`/`manual_intake`; original classification results immutable, corrections are separate review events.
+- **Commands/tests run and actual results:**
+  - `python manage.py test --noinput` -> **Ran 449 tests in 1460.842s ... OK, exit=0** (440 prior + 8 rounding + 1 classification; suite ran alongside training on a saturated CPU).
+  - `python -m unittest discover -s ml/tests` -> **Ran 88 tests in 8.930s ... OK, exit=0** (85 prior + 3 project-path tests).
+  - `flutter analyze` (x2, before and after the on-device overflow fix) -> **No issues found!, exit=0** (184.2s and 68.6s).
+  - `flutter test` -> **+53 All tests passed!, exit=0**.
+  - Live API against `runserver 0.0.0.0:5000` (192.168.220.39): login `demo.citizen` OK after `manage.py seed_demo` (idempotent; users=4, reports=3, requests=1, plants=1, ...); POST `/api/v1/collection-requests/` with 15-decimal GPS -> **HTTP 201** storing rounded `latitude=17.441067`, `longitude=-99.123457`, `location_accuracy_m=3.7`, `estimated_weight_kg=12.35`; same payload with lat 91.x -> **HTTP 400** "less than or equal to 90" (rounding does not mask invalid data); POST `/api/v1/waste-reports/` multipart with `51.507400987654321` / `500.123456` -> **HTTP 201** storing `51.507401` / `500.123` / accuracy `4.7`; POST `/api/v1/classifications/` (real PNG) -> **HTTP 201** with `yolo_status=not_trained`, `ocr_status=ready`, `evidence_status=incomplete`, `unknown_reason=models_unavailable(yolo=not_trained,ocr=ready)`, `recommendation=manual_intake` - honest degradation, no fabricated prediction (this previously reported `not_configured` because the `.env` key was dead).
+  - `git diff --check` -> exit 0 (CRLF warnings only); `.env` confirmed untracked (no secret leakage).
+  - **Physical-device smoke pass (Samsung SM A336E, Android 16, `RZCT402G2WT`, `flutter run --dart-define=API_BASE_URL=http://127.0.0.1:5000/` + `adb reverse tcp:5000` - LAN ping from phone is 100% loss, so the tunnel is required; user's `app_config.dart` untouched):**
+    - Login as `demo.citizen` -> home "Welcome, Demo Citizen".
+    - **Collection request (the original bug flow):** New request -> note, weight `12.345678`, Share pickup location ON, GPS captured `11.26548, 75.78737 +/-14 m` -> "Collection request submitted." -> server row id=4 stored `latitude=11.265476`, `longitude=75.787370`, `location_accuracy_m=14.4`, `estimated_weight_kg=12.35` (device -> server rounding confirmed end-to-end; previously this flow 400'd on 6-decimal GPS).
+    - **Waste report with photo:** description + gallery photo + weight `77.7777777` + "Share my location" ON -> "Report submitted." -> server row id=6 stored `weight_value=77.778` (3 dp), image stored (id=3), `location_consent=true`; the report form is consent-gated: coordinates are only stored after the explicit "Capture current location" tap, and the detail screen honestly shows "Location: Shared (no coordinates captured)" when the user only toggles consent - correct behaviour, not a data bug.
+    - **Module screens:** My reports (shows `77.778 kg`, `500.123 g` with provenance labels), Statistics dashboard (real aggregations: 6 reports, 78.30 kg split self-reported 77.80 / scale 0.50 / unknown 0.00, honest provenance note), EcoCredits (real ledger: balance 12.5000, approved formula v1, rule-derived transaction with provenance), Plants (Demo Pyrolysis Plant, 500 kg available (measured)), Routes (honest empty state "No routes planned yet..."). Classification is API-only in the app (no on-device classify button) and was verified live over HTTP (see above); the dashboard's classification card renders its real stats.
+    - **Bug found and fixed during the smoke:** debug build threw `A RenderFlex overflowed by 1.4 pixels on the bottom` in `_SecondaryTile` (home_screen.dart:489); fixed with gap 6 + `Flexible` label; `flutter analyze` clean after the fix; screenshots in `C:\Users\THIS PC\AppData\Local\Temp\opencode\` (`screen1.png`, `collection_list.png`, `my_reports.png`, `report_detail.png`, `statistics.png`, `ecocredits.png`, `plants.png`, `routes.png`).
+    - No unhandled Dart exceptions in the `flutter run` log besides the overflow above (gralloc/warning noise from the device GPU driver only).
+- **Blockers/assumptions:** Real YOLO serving status stays `not_trained` until the 30-epoch CPU run finishes (~1.5-2 days; machine must stay on - it has been killed by server restarts twice and relaunched each time with identical config). RF/XGBoost training stays BLOCKED (no dataset meeting the >=50/100-row gates). Docker build/run stays BLOCKED (no Docker). Device connectivity assumption: the phone cannot reach the host LAN IP, so device runs require `adb reverse tcp:5000 tcp:5000` (re-add after any `adb kill-server`) and the `--dart-define` override; do not change `app_config.dart` for this.
+- **Next task:** (a) wait for the YOLO training to finish, then `eval_yolo.py --run ml/artifacts/yolo11n_baseline --dataset ml/datasets/trashnetpp_pyrox --split test` for real held-out metrics and confirm the adapter flips to `ready`; (b) commit this session's files in two commits: (1) the earlier uncommitted SQLite-default + Django-Admin session files, (2) this session's fix + the shared DECISIONS/progress text - both excluding the user's `mobile/lib/core/config/app_config.dart`.

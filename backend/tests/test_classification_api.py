@@ -11,6 +11,7 @@ import io
 from unittest import mock
 
 from PIL import Image
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -96,8 +97,14 @@ class ClassificationApiTests(MediaIsolatedTestCase):
     def test_unconfigured_models_persist_honest_incomplete_job(self):
         user = self.make_user("cls3@example.com")
         self.auth(user)
-        with mock.patch(
-            "ai.ocr_adapter._easyocr_available", return_value=False
+        # Force the not_configured branch explicitly: settings now default
+        # YOLO_WEIGHTS_PATH to ml/artifacts/... (config/settings.py), so
+        # this test must not depend on whether training produced a file.
+        with (
+            override_settings(YOLO_WEIGHTS_PATH=""),
+            mock.patch(
+                "ai.ocr_adapter._easyocr_available", return_value=False
+            ),
         ):
             response = self.post_classify()
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -127,6 +134,35 @@ class ClassificationApiTests(MediaIsolatedTestCase):
         self.assertEqual(job.decision["unknown_reason"], decision["unknown_reason"])
         self.assertEqual(job.user, user)
         self.assertEqual(len(job.checksum_sha256), 64)  # sha256 hex
+
+    def test_missing_weights_file_reports_not_trained(self):
+        """Weights path configured but no file yet -> not_trained.
+
+        This is the state while training runs (and the honest state until
+        it finishes); the pipeline must degrade to an incomplete decision,
+        never a fabricated prediction.
+        """
+        user = self.make_user("cls5@example.com")
+        self.auth(user)
+        with (
+            override_settings(
+                YOLO_WEIGHTS_PATH="/nonexistent/pyrox/best.pt"
+            ),
+            mock.patch(
+                "ai.ocr_adapter._easyocr_available", return_value=False
+            ),
+        ):
+            response = self.post_classify()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.json()
+
+        self.assertEqual(data["yolo_status"], "not_trained")
+        self.assertEqual(data["ocr_status"], "not_configured")
+        self.assertEqual(data["yolo_detections"], [])
+        decision = data["decision"]
+        self.assertEqual(decision["evidence_status"], "incomplete")
+        self.assertTrue(decision["is_unknown"])
+        self.assertEqual(decision["provenance"]["yolo"], "none")
 
     # --- full pipeline with injected evidence -------------------------
     def test_consistent_evidence_is_persisted(self):

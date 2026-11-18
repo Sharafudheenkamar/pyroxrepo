@@ -106,6 +106,22 @@ def dry_run(config: dict, dataset: Path, dataset_stats: dict | None) -> int:
     return EXIT_OK
 
 
+def resolve_project(config: dict) -> str:
+    """Return the absolute run-output directory for a training config.
+
+    Ultralytics treats a relative ``project`` as relative to *its own*
+    runs directory (producing ``<site-packages>/runs/detect/<project>``),
+    which would silently desync from this script's ``run_dir`` (and the
+    backend's ``YOLO_WEIGHTS_PATH``). Relative values from the config are
+    therefore resolved against the repository root.
+    """
+    project = str(config.get("project", (REPO_ROOT / "ml" / "artifacts").as_posix()))
+    path = Path(project)
+    if not path.is_absolute():
+        path = REPO_ROOT / project
+    return str(path.resolve())
+
+
 def train(config: dict, dataset: Path, dataset_stats: dict | None) -> int:
     try:
         from ultralytics import YOLO
@@ -127,7 +143,12 @@ def train(config: dict, dataset: Path, dataset_stats: dict | None) -> int:
 
     data_yaml = (dataset / "data.yaml").as_posix()
     run_name = str(config.get("name", "yolo11n_baseline"))
-    project = str(config.get("project", (REPO_ROOT / "ml" / "artifacts").as_posix()))
+    # NOTE: ultralytics resolves a *relative* ``project`` against its own
+    # runs directory (``<ultralytics>/runs/detect/<project>``), not the
+    # repo, while this script looks for weights at ``project/name``. Always
+    # hand it an absolute path so weights land where the metadata writer
+    # (and the backend's YOLO_WEIGHTS_PATH) expect them.
+    project = resolve_project(config)
 
     print(f"model: {model_name} (pretrained={pretrained})")
     print(f"data: {data_yaml}")

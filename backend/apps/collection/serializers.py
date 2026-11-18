@@ -5,11 +5,14 @@ including provenance flags (`estimated_weight_kg` is a USER-ENTERED
 estimate, `location_consent` gates coordinates) and the honest route
 fields (`feasible`, `violations`, `assumptions`).
 """
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from apps.accounts.models import User
+from apps.core.fields import RoundedDecimalField
 
 from .models import (
     Assignment,
@@ -140,7 +143,45 @@ class CollectionRequestSerializer(serializers.ModelSerializer):
 
 class CollectionRequestCreateSerializer(serializers.ModelSerializer):
     """Create: coordinates REQUIRE `location_consent` (model `clean()`
-    enforces the rule; DRF runs it via `validate`)."""
+    enforces the rule; DRF runs it via `validate`).
+
+    The numeric fields are declared explicitly as ``RoundedDecimalField``
+    so high-precision GPS/keyboard input (e.g. 12-decimal coordinates)
+    is ROUNDED to the column precision instead of failing the request
+    with "no more than 6 decimal places" (apps/core/fields.py). Range and
+    minimum-value checks are preserved. Model-validator equivalents are
+    attached so validation is not weakened versus the generated fields.
+    """
+
+    latitude = RoundedDecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-90"),
+        max_value=Decimal("90"),
+        required=False,
+        allow_null=True,
+    )
+    longitude = RoundedDecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-180"),
+        max_value=Decimal("180"),
+        required=False,
+        allow_null=True,
+    )
+    location_accuracy_m = RoundedDecimalField(
+        max_digits=8,
+        decimal_places=1,
+        required=False,
+        allow_null=True,
+    )
+    estimated_weight_kg = RoundedDecimalField(
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        required=False,
+        allow_null=True,
+    )
 
     class Meta:
         model = CollectionRequest

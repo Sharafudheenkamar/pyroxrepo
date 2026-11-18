@@ -5,8 +5,11 @@ capacity snapshot (with its provenance) so every consumer sees where
 the availability number came from. Write serializers cover admin
 profile edits, the replace-all materials set and capacity snapshots.
 """
+from decimal import Decimal
+
 from rest_framework import serializers
 
+from apps.core.fields import RoundedDecimalField
 from apps.waste.models import WasteCategory
 
 from .models import CapacitySnapshot, Plant, PlantAcceptedMaterial
@@ -99,7 +102,33 @@ class PlantSerializer(serializers.ModelSerializer):
 
 
 class PlantWriteSerializer(serializers.ModelSerializer):
-    """Admin create/update payload (no nested reads)."""
+    """Admin create/update payload (no nested reads).
+
+    Coordinates/capacity are declared as ``RoundedDecimalField`` so
+    high-precision input rounds to the column precision instead of
+    failing validation (apps/core/fields.py); range/minimum checks from
+    the model are preserved via ``min_value``/``max_value``.
+    """
+
+    latitude = RoundedDecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-90"),
+        max_value=Decimal("90"),
+    )
+    longitude = RoundedDecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-180"),
+        max_value=Decimal("180"),
+    )
+    daily_capacity_kg = RoundedDecimalField(
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        required=False,
+        allow_null=True,
+    )
 
     class Meta:
         model = Plant
@@ -127,7 +156,24 @@ class PlantMaterialsReplaceSerializer(serializers.Serializer):
 
 
 class CapacitySnapshotCreateSerializer(serializers.ModelSerializer):
-    """POST body for recording current availability."""
+    """POST body for recording current availability.
+
+    Weights round to 2 dp instead of rejecting over-precise input
+    (``RoundedDecimalField``); the model's ``>= 0`` minimum is kept.
+    """
+
+    available_kg = RoundedDecimalField(
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+    )
+    total_kg = RoundedDecimalField(
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        allow_null=True,
+    )
 
     class Meta:
         model = CapacitySnapshot

@@ -91,16 +91,20 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # --- Database ---
-# PostgreSQL is the default. USE_SQLITE_FALLBACK=true is a documented
-# quick-bootstrap fallback only (docs/DECISIONS.md D-009).
-if env.bool("USE_SQLITE_FALLBACK", default=False):
+# SQLite is the local default. Set DATABASE_ENGINE=postgresql for an
+# explicit PostgreSQL deployment (including docker-compose).
+DATABASE_ENGINE = env("DATABASE_ENGINE", default="sqlite").strip().lower()
+if DATABASE_ENGINE == "sqlite":
+    sqlite_name = env("SQLITE_NAME", default=str(BASE_DIR / "db.sqlite3"))
+    if sqlite_name != ":memory:" and not Path(sqlite_name).is_absolute():
+        sqlite_name = str(BASE_DIR / sqlite_name)
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
+            "NAME": sqlite_name,
         }
     }
-else:
+elif DATABASE_ENGINE == "postgresql":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -112,6 +116,10 @@ else:
             "CONN_MAX_AGE": env.int("POSTGRES_CONN_MAX_AGE", default=60),
         }
     }
+else:
+    raise ValueError(
+        "DATABASE_ENGINE must be either 'sqlite' or 'postgresql'."
+    )
 
 # --- Auth / users ---
 AUTH_USER_MODEL = "accounts.User"
@@ -145,10 +153,25 @@ MEDIA_ROOT = REPO_ROOT / env("MEDIA_ROOT", default="backend/media")
 MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 
 # --- AI/ML inference (backend/ai/) ---
-# Empty YOLO_WEIGHTS_PATH -> adapter status "not_configured"; a path
-# set but missing on disk -> "not_trained". Neither case ever yields a
-# synthetic prediction (MASTER_PROMPT safety rules).
-YOLO_WEIGHTS_PATH = env("YOLO_WEIGHTS_PATH", default="")
+# Path to the trained YOLO weights. Defaults to the documented training
+# output of ml/scripts/train_yolo.py (config yolo_baseline.yaml), so the
+# backend picks weights up automatically once training completes.
+# Env name is YOLO_WEIGHTS_PATH (the old YOLO_MODEL_PATH key in .env was
+# never read by the backend -- see .env.example).
+# Status semantics (backend/ai/yolo_adapter.py):
+#   empty path                 -> "not_configured"
+#   path set, file absent      -> "not_trained" (e.g. training running)
+#   file on disk + ultralytics -> "ready"
+# Neither of the first two ever yields a synthetic prediction.
+YOLO_WEIGHTS_PATH = env(
+    "YOLO_WEIGHTS_PATH",
+    default=str(REPO_ROOT / "ml" / "artifacts" / "yolo11n_baseline" / "best.pt"),
+)
+if YOLO_WEIGHTS_PATH and not Path(YOLO_WEIGHTS_PATH).is_absolute():
+    # Resolve against the repo so the adapter's Path(...).is_file() check
+    # does not depend on the process working directory (runserver vs.
+    # gunicorn vs. tests).
+    YOLO_WEIGHTS_PATH = str((REPO_ROOT / YOLO_WEIGHTS_PATH).resolve())
 YOLO_CONFIDENCE_THRESHOLD = env.float("YOLO_CONFIDENCE_THRESHOLD", default=0.25)
 
 # OCR evidence source (Phase 5). EasyOCR is optional: absent -> adapter

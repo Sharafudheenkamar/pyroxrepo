@@ -19,6 +19,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from apps.accounts.models import User
+from apps.core.fields import RoundedDecimalField
 from apps.waste.models import (
     ReportImage,
     ReportStatus,
@@ -244,7 +245,10 @@ class WasteReportCreateSerializer(
         required=False,
         allow_null=True,
     )
-    latitude = serializers.DecimalField(
+    # GPS/device values arrive with far more precision than the columns
+    # store; RoundedDecimalField rounds them instead of rejecting the
+    # upload (see apps/core/fields.py).
+    latitude = RoundedDecimalField(
         max_digits=9,
         decimal_places=6,
         min_value=Decimal("-90"),
@@ -252,11 +256,23 @@ class WasteReportCreateSerializer(
         required=False,
         allow_null=True,
     )
-    longitude = serializers.DecimalField(
+    longitude = RoundedDecimalField(
         max_digits=9,
         decimal_places=6,
         min_value=Decimal("-180"),
         max_value=Decimal("180"),
+        required=False,
+        allow_null=True,
+    )
+    location_accuracy_m = RoundedDecimalField(
+        max_digits=7,
+        decimal_places=1,
+        required=False,
+        allow_null=True,
+    )
+    weight_value = RoundedDecimalField(
+        max_digits=10,
+        decimal_places=3,
         required=False,
         allow_null=True,
     )
@@ -311,7 +327,7 @@ class WasteReportUpdateSerializer(
         required=False,
         allow_null=True,
     )
-    latitude = serializers.DecimalField(
+    latitude = RoundedDecimalField(
         max_digits=9,
         decimal_places=6,
         min_value=Decimal("-90"),
@@ -319,11 +335,23 @@ class WasteReportUpdateSerializer(
         required=False,
         allow_null=True,
     )
-    longitude = serializers.DecimalField(
+    longitude = RoundedDecimalField(
         max_digits=9,
         decimal_places=6,
         min_value=Decimal("-180"),
         max_value=Decimal("180"),
+        required=False,
+        allow_null=True,
+    )
+    location_accuracy_m = RoundedDecimalField(
+        max_digits=7,
+        decimal_places=1,
+        required=False,
+        allow_null=True,
+    )
+    weight_value = RoundedDecimalField(
+        max_digits=10,
+        decimal_places=3,
         required=False,
         allow_null=True,
     )

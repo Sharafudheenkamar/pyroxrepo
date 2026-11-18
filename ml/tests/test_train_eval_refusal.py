@@ -84,6 +84,29 @@ class TrainRefusalTests(unittest.TestCase):
         digest = train_yolo.sha256_file(Path(self.config))
         self.assertEqual(len(digest), 64)
 
+    def test_relative_project_resolves_against_repo_root(self):
+        # Regression: ultralytics nests a relative ``project`` under its
+        # own runs dir, so the script would look for weights in the wrong
+        # folder and report "no weight files" after a real training run.
+        resolved = Path(train_yolo.resolve_project({"project": "ml/artifacts"}))
+        self.assertTrue(resolved.is_absolute())
+        self.assertEqual(
+            resolved, (train_yolo.REPO_ROOT / "ml" / "artifacts").resolve()
+        )
+
+    def test_absolute_project_is_preserved(self):
+        absolute = str(self.tmp / "runs")
+        self.assertEqual(
+            Path(train_yolo.resolve_project({"project": absolute})),
+            Path(absolute).resolve(),
+        )
+
+    def test_default_project_is_ml_artifacts(self):
+        resolved = Path(train_yolo.resolve_project({}))
+        self.assertEqual(
+            resolved, (train_yolo.REPO_ROOT / "ml" / "artifacts").resolve()
+        )
+
 
 class EvalRefusalTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -117,8 +140,19 @@ class EvalRefusalTests(unittest.TestCase):
         code, out = run_main(
             eval_yolo, ["--run", str(run_dir), "--dataset", str(root)]
         )
-        self.assertEqual(code, eval_yolo.EXIT_NOT_TRAINED)
-        self.assertIn("status: not_configured", out)
+        try:  # environment-dependent branch (ultralytics is now installed)
+            import ultralytics  # noqa: F401
+
+            installed = True
+        except ImportError:
+            installed = False
+        if installed:
+            # Garbage weights must fail loudly, never emit metrics.
+            self.assertEqual(code, eval_yolo.EXIT_ERROR)
+            self.assertIn("ERROR: evaluation failed", out)
+        else:
+            self.assertEqual(code, eval_yolo.EXIT_NOT_TRAINED)
+            self.assertIn("status: not_configured", out)
 
     def test_find_weights_prefers_best_then_last(self):
         run_dir = self.tmp / "run"
