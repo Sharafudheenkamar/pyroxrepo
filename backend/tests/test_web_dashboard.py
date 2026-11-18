@@ -120,6 +120,23 @@ class AnonymousAccessTests(WebDashboardTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith(reverse("web:login")))
 
+    def test_django_admin_uses_default_staff_access_gate(self):
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith(reverse("admin:login")))
+
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith(reverse("admin:login")))
+
+        self.admin.is_staff = True
+        self.admin.is_superuser = True
+        self.admin.save(update_fields=("is_staff", "is_superuser"))
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 200)
+
     def test_login_page_renders_for_anonymous(self):
         response = self.client.get(reverse("web:login"))
         self.assertEqual(response.status_code, 200)
@@ -360,6 +377,22 @@ class RoleGateTests(WebDashboardTestCase):
         self.assertContains(overview, "Review queue")
         self.assertNotContains(overview, ">Accounts<")
         self.assertNotContains(overview, "Credit rules")
+        self.assertNotContains(overview, "Django Admin")
+
+    def test_django_admin_link_requires_staff_administrator(self):
+        self.client.force_login(self.admin)
+        overview = self.client.get(reverse("web:overview"))
+        self.assertNotContains(overview, "Django Admin")
+
+        self.admin.is_staff = True
+        self.admin.save(update_fields=("is_staff",))
+        self.client.force_login(self.admin)
+        overview = self.client.get(reverse("web:overview"))
+        self.assertContains(
+            overview,
+            f'href="{reverse("admin:index")}"',
+        )
+        self.assertContains(overview, "Django Admin")
 
 
 class LiveDataTests(WebDashboardTestCase):

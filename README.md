@@ -17,7 +17,7 @@ validated by qualified plant operators and the applicable authorities.
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.13, Django 5.2 LTS, Django REST Framework, JWT auth |
-| Database | PostgreSQL 17/18 (SQLite documented fallback for bootstrap only) |
+| Database | SQLite by default; PostgreSQL available by explicit configuration |
 | Frontend | Flutter (Material 3, Riverpod), Android-first |
 | AI/ML | Ultralytics YOLO11, EasyOCR, scikit-learn RandomForest, DBSCAN; XGBoost/TFT/FAISS/GNN are data-gated optional components |
 | Tooling | Git, `.env` config, Docker Compose (optional), pytest, `flutter analyze`/`flutter test` |
@@ -38,13 +38,14 @@ docs/      planning, architecture, API, ML, testing, deployment docs
 
     ```powershell
     Copy-Item .env.example .env
-    # edit .env -- set DJANGO_SECRET_KEY and PostgreSQL credentials
+    # edit .env -- set DJANGO_SECRET_KEY
     ```
 
-2.  **PostgreSQL** -- either run `docker compose up -d db` (Docker
-    required) or use an existing local PostgreSQL server and set
-    `POSTGRES_*` in `.env`. If credentials are unavailable, set
-    `USE_SQLITE_FALLBACK=true` for a documented quick bootstrap only.
+2.  **Database** -- SQLite is used by default at
+    `backend/db.sqlite3`; no separate database service is required.
+    Existing PostgreSQL data is not automatically copied. Follow the
+    non-destructive transfer procedure in
+    `docs/DEPLOYMENT_GUIDE.md` before switching an existing installation.
 
 3.  **Backend**
 
@@ -58,16 +59,19 @@ docs/      planning, architecture, API, ML, testing, deployment docs
     python manage.py runserver 127.0.0.1:8010   # API: /api/v1/  -  dashboards: /dashboard/
     ```
 
-    On this machine use `..\infra\scripts\start-pg-dev.ps1` first for
-    the local dev database (port 5440); see `docs/DECISIONS.md`
-    D-014/D-015 for why.
-
     The server-rendered dashboards for `administrator` and
     `plant_manager` accounts are at
     `http://127.0.0.1:8010/dashboard/` (`docs/DECISIONS.md` D-006).
     Sign-in is session-based and role-checked on the server: citizens
     and collectors are refused with 403, and a dashboard session never
     grants access to the JWT API.
+    The `Django Admin` navigation option opens `/admin/` for staff
+    administrators. Create the initial staff superuser with
+    `python manage.py createsuperuser`.
+
+    To explicitly use PostgreSQL, set `DATABASE_ENGINE=postgresql`
+    and configure `POSTGRES_*` in `.env` before running Django.
+    Docker Compose configures PostgreSQL explicitly.
 
 4.  **Flutter app**
 

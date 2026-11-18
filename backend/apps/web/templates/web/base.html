@@ -31,6 +31,9 @@
        class="{% if request.resolver_match.url_name == 'users' %}active{% endif %}">Accounts</a>
     <a href="{% url 'web:credits' %}"
        class="nav-admin{% if request.resolver_match.url_name == 'credits' %} active{% endif %}">Credit rules</a>
+    {% if user.is_staff %}
+    <a href="{% url 'admin:index' %}">Django Admin</a>
+    {% endif %}
     {% endif %}
   </nav>
   <div class="whoami">
