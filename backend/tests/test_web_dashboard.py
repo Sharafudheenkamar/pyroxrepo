@@ -691,3 +691,111 @@ class CreditApprovalTests(WebDashboardTestCase):
         self.assertContains(response, "Awaiting approval")
         self.assertContains(response, reverse("web:credit-rule-approve",
                                              args=[self.rule.pk]))
+
+
+class AccountCreationTests(WebDashboardTestCase):
+    """The dashboard Add-account form (administrator-only role assignment).
+
+    Self-registration always creates a citizen (API mass-assignment
+    protection), so THIS endpoint is the only in-app way to mint a
+    collector / plant manager / administrator. It must therefore be:
+    admin-only in the backend, CSRF-protected, validated (unique email,
+    password strength, real role) and it must hash the password.
+    """
+
+    NEW_PASSWORD = "NewUser2026!"
+
+    def post_create(self, **overrides):
+        payload = {
+            "email": "newperson@new.test",
+            "first_name": "New",
+            "last_name": "Person",
+            "role": "collector",
+            "password": self.NEW_PASSWORD,
+        }
+        payload.update(overrides)
+        return self.client.post(reverse("web:users"), payload)
+
+    # --- rendering ---------------------------------------------------
+    def test_users_page_renders_the_add_account_form(self):
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse("web:users"))
+        self.assertEqual(page.status_code, 200)
+        self.assertTemplateUsed(page, "web/users.html")
+        self.assertContains(page, 'action="%s"' % reverse("web:users"))
+        self.assertContains(page, "csrfmiddlewaretoken")
+        self.assertContains(page, "Add account")
+        # Role choices come from the model, never hardcoded in the view.
+        self.assertContains(page, 'value="collector"')
+        self.assertContains(page, 'value="plant_manager"')
+
+    # --- allowed creation --------------------------------------------
+    def test_administrator_can_create_accounts_in_every_role(self):
+        self.client.force_login(self.admin)
+        for role in ("citizen", "collector", "plant_manager", "administrator"):
+            response = self.post_create(
+                email=f"{role}@new.test", role=role
+            )
+            self.assertEqual(response.status_code, 302, role)
+            user = User.objects.get(email=f"{role}@new.test")
+            self.assertEqual(user.role, role, role)
+            self.assertTrue(user.check_password(self.NEW_PASSWORD), role)
+            self.assertEqual(user.first_name, "New")
+        # Four success flashes rendered on the next GET, then consumed.
+        page = self.client.get(reverse("web:users"))
+        self.assertContains(page, "created as", count=4)
+
+    # --- access control ----------------------------------------------
+    def test_non_admin_sessions_are_refused_and_nothing_is_created(self):
+        for account in (self.citizen, self.collector, self.manager):
+            self.client.force_login(account)
+            response = self.post_create(
+                email=f"made-by-{account.role}@new.test"
+            )
+            self.assertEqual(response.status_code, 403, account.role)
+        self.assertEqual(User.objects.count(), 4)  # seeded rows only
+
+    def test_anonymous_post_is_sent_to_login_and_creates_nothing(self):
+        response = self.post_create(email="anon@new.test")
+        self.assertRedirects(
+            response,
+            f"{reverse('web:login')}?next={reverse('web:users')}",
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(User.objects.filter(email="anon@new.test").exists())
+
+    def test_csrf_is_required_for_account_creation_post(self):
+        strict = Client(enforce_csrf_checks=True)
+        response = strict.post(reverse("web:users"), {
+            "email": "csrf@new.test",
+            "role": "collector",
+            "password": self.NEW_PASSWORD,
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(email="csrf@new.test").exists())
+
+    # --- validation ----------------------------------------------------
+    def test_duplicate_email_is_rejected_case_insensitively(self):
+        self.client.force_login(self.admin)
+        response = self.post_create(email="ADMIN@WEB.TEST")
+        self.assertEqual(response.status_code, 302)
+        page = self.client.get(reverse("web:users"))
+        self.assertContains(page, "Account not created")
+        self.assertContains(page, "already exists")
+        self.assertEqual(User.objects.count(), 4)
+
+    def test_weak_password_is_rejected(self):
+        self.client.force_login(self.admin)
+        response = self.post_create(password="123456")
+        self.assertEqual(response.status_code, 302)
+        page = self.client.get(reverse("web:users"))
+        self.assertContains(page, "Account not created")
+        self.assertFalse(User.objects.filter(email="newperson@new.test").exists())
+
+    def test_unknown_role_is_rejected(self):
+        self.client.force_login(self.admin)
+        response = self.post_create(role="root")
+        self.assertEqual(response.status_code, 302)
+        page = self.client.get(reverse("web:users"))
+        self.assertContains(page, "Account not created")
+        self.assertFalse(User.objects.filter(email="newperson@new.test").exists())

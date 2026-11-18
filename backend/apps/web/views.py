@@ -49,7 +49,7 @@ from apps.credits.models import EcoCreditRule
 from apps.credits.services import approve_rule
 from apps.plants.models import Plant, PlantOperatingStatus
 
-from .forms import WebLoginForm
+from .forms import WebLoginForm, WebUserCreateForm
 
 # --- brute-force protection for the HTML login (DRF throttles only
 # cover /api/v1/, and are disabled under the test runner, so the web
@@ -423,9 +423,34 @@ def review_queue(request: HttpRequest) -> HttpResponse:
 
 
 @admin_required
-@require_GET
+@require_http_methods(["GET", "POST"])
 def users(request: HttpRequest) -> HttpResponse:
-    """Accounts page: administrator only."""
+    """Accounts page: administrator only (GET) + account creation (POST).
+
+    The POST branch is the ONLY in-app workflow that assigns a
+    non-citizen role -- the public register
+    endpoint always forces ``citizen`` (mass-assignment protection), so
+    role assignment lives behind an administrator-only POST.
+    Validation (unique email, password strength, role must be a real
+    choice) happens in ``WebUserCreateForm``; failures come back as a
+    flash message and nothing is written.
+    """
+    if request.method == "POST":
+        form = WebUserCreateForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            messages.success(
+                request,
+                f"Account {user.email} created as {user.get_role_display()}.",
+            )
+        else:
+            details = " ".join(
+                str(error)
+                for error_list in form.errors.values()
+                for error in error_list
+            )
+            messages.error(request, f"Account not created. {details}")
+        return redirect("web:users")
     role_counts = _role_counts()
     return render(
         request,
@@ -434,6 +459,7 @@ def users(request: HttpRequest) -> HttpResponse:
             "users": list(User.objects.order_by("email")),
             "total": User.objects.count(),
             "role_counts": role_counts,
+            "roles": User.Role.choices,
         },
     )
 
