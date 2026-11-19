@@ -11,8 +11,10 @@ import '../helpers/fake_adapter.dart';
 /// Phase 8 collection + route flows: every screen renders exactly what
 /// the fake backend served (states, priorities, distances, violations,
 /// assumptions, audit orders) and every write action posts the payload
-/// the repository promises. Role gating in the UI is cosmetic -- the
-/// backend enforces the real rules (covered by the 70 Django tests).
+/// the repository promises. Since D-025 the app is citizen + collector
+/// only: routes are read-only here (planning/assignment live in the
+/// dashboard) and role gating in the UI is still cosmetic -- the
+/// backend enforces the real rules (covered by the Django test suite).
 
 class FakeLocation implements LocationService {
   FakeLocation({this.result});
@@ -488,66 +490,12 @@ void main() {
     expect(find.byKey(const Key('transition_cancelled')), findsNothing);
   });
 
-  testWidgets('dispatcher plans a route from the routes screen', (
-    tester,
-  ) async {
-    await seedSession();
-    var routeCalls = 0;
-    adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(role: 'plant_manager'),
-      'GET /routes/': (o) {
-        routeCalls++;
-        return routeCalls == 1
-            ? paginated(const [])
-            : paginated([routePayload()]);
-      },
-      'GET /collectors/': (o) => paginated([
-        {
-          'id': 4,
-          'email': 'coll@example.com',
-          'first_name': 'Col',
-          'last_name': 'Lect',
-          'role': 'collector',
-        },
-      ]),
-      'POST /routes/': (o) {
-        final body = decodeJsonBody(o);
-        expect(body['collector_id'], 4);
-        expect(body['service_date'], isNotNull);
-        expect(body.containsKey('request_ids'), isFalse);
-        return routePayload();
-      },
-    });
-
-    await tester.pumpWidget(buildApp());
-    await pumpFrames(tester);
-    await open(tester, 'Routes');
-
-    // Nothing planned yet -> the honest empty state.
-    expect(find.textContaining('No routes planned yet'), findsOneWidget);
-    expect(find.byKey(const Key('planRouteFab')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('planRouteFab')));
-    await pumpFrames(tester);
-
-    expect(find.text('Col Lect'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirmPlanRoute')));
-    await pumpFrames(tester);
-
-    expect(adapter.count('POST /routes/'), 1);
-    expect(find.text('Route planned.'), findsOneWidget);
-    // The invalidated list refetched and now shows the served route.
-    expect(find.byKey(const Key('routeTile5')), findsOneWidget);
-    expect(find.textContaining('2 stop(s)'), findsOneWidget);
-    expect(find.textContaining('0.2 km'), findsOneWidget);
-  });
-
-  testWidgets('citizen never sees the dispatcher plan action', (
+  testWidgets('collector routes list is read-only -- no plan action', (
     tester,
   ) async {
     await seedSession();
     adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(),
+      'GET /me/': (o) => mePayload(role: 'collector'),
       'GET /routes/': (o) => paginated(const []),
     });
 
@@ -555,27 +503,19 @@ void main() {
     await pumpFrames(tester);
     await open(tester, 'Routes');
 
-    expect(find.byKey(const Key('planRouteFab')), findsNothing);
+    // Honest empty state; planning is a dashboard action (D-025), so
+    // the app never offers a plan control.
     expect(find.textContaining('No routes planned yet'), findsOneWidget);
+    expect(find.byKey(const Key('planRouteFab')), findsNothing);
   });
 
-  testWidgets('route detail shows served assumptions, violations, '
-      'schematic and the audited override', (tester) async {
+  testWidgets('route detail shows served assumptions, violations and '
+      'stops read-only (no override controls)', (tester) async {
     await seedSession();
-    var overrideCalls = 0;
     adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(role: 'administrator'),
+      'GET /me/': (o) => mePayload(role: 'collector'),
       'GET /routes/': (o) => paginated([routePayload()]),
-      'GET /routes/5/': (o) => routePayload(
-        order: overrideCalls > 0 ? const [12, 11] : const [11, 12],
-        feasible: overrideCalls > 0,
-      ),
-      'POST /routes/5/override/': (o) {
-        final body = decodeJsonBody(o);
-        expect(body['stop_request_ids'], [12, 11]);
-        overrideCalls++;
-        return routePayload(order: const [12, 11], feasible: true);
-      },
+      'GET /routes/5/': (o) => routePayload(),
     });
 
     await tester.pumpWidget(buildApp());
@@ -604,42 +544,14 @@ void main() {
     await reveal(tester, find.byKey(const Key('stop2')));
     expect(find.textContaining('Arrival ~08:00'), findsNWidgets(2));
     expect(find.textContaining('0.11 km from previous'), findsOneWidget);
-    // No audit yet -- nothing was overridden.
+    // No override was ever made, so no audit entries exist...
     expect(find.text('Override audit trail'), findsNothing);
-
-    // Dispatcher override: move stop 11 down, save, server recomputes.
-    // The controls sit at different depths in the lazy list -- reveal
-    // them (down then up) before ensuring visibility + tapping.
-    await reveal(tester, find.byKey(const Key('toggleReorder')));
-    await show(tester, find.byKey(const Key('toggleReorder')));
-    await tester.tap(find.byKey(const Key('toggleReorder')));
-    await pumpFrames(tester);
-    await reveal(tester, find.byKey(const Key('down_11')));
-    await show(tester, find.byKey(const Key('down_11')));
-    await tester.tap(find.byKey(const Key('down_11')));
-    await tester.pump(const Duration(milliseconds: 150));
-    await reveal(tester, find.byKey(const Key('saveOrder')));
-    await show(tester, find.byKey(const Key('saveOrder')));
-    await tester.tap(find.byKey(const Key('saveOrder')));
-    await pumpFrames(tester);
-
-    expect(adapter.count('POST /routes/5/override/'), 1);
-    expect(
-      find.text('Route reordered; geometry recomputed and audited.'),
-      findsOneWidget,
-    );
-    // Refetched detail now shows the recomputed feasibility...
-    await reveal(
-      tester,
-      find.text('Feasible under the recorded assumptions'),
-    );
-    expect(find.text('Constraint violations found'), findsNothing);
-    // ...and the immutable audit entry with the exact before/after
-    // orders recorded by the backend.
-    await reveal(
-      tester,
-      find.text('manual reorder: [11, 12] -> [12, 11]'),
-    );
-    expect(find.text('Override audit trail'), findsOneWidget);
+    // ...and the app offers no reorder controls at all (D-025:
+    // reordering happens in the web dashboard).
+    expect(find.byKey(const Key('toggleReorder')), findsNothing);
+    expect(find.byKey(const Key('up_11')), findsNothing);
+    expect(find.byKey(const Key('down_11')), findsNothing);
+    expect(find.byKey(const Key('saveOrder')), findsNothing);
+    expect(adapter.count('POST /routes/5/override/'), 0);
   });
 }

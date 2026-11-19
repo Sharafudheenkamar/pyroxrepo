@@ -5,8 +5,7 @@ import 'collection_repository.dart';
 
 /// Role-aware request list:
 /// * `mine=1` for collectors (their active assignments),
-/// * no filter for citizens (backend scopes to own) and dispatchers
-///   (backend returns everything operational roles may see).
+/// * no filter for citizens (backend scopes to own).
 final collectionRequestsProvider = FutureProvider.autoDispose
     .family<List<CollectionRequest>, String?>((ref, mine) {
   return ref.watch(collectionRepositoryProvider).fetchRequests(mine: mine);
@@ -21,16 +20,6 @@ final requestDetailProvider = FutureProvider.autoDispose
 final requestEventsProvider = FutureProvider.autoDispose
     .family<List<StatusEvent>, int>(
   (ref, id) => ref.watch(collectionRepositoryProvider).fetchEvents(id),
-);
-
-/// Collector directory (dispatcher assign UI).
-final collectorsProvider = FutureProvider.autoDispose<List<Collector>>(
-  (ref) => ref.watch(collectionRepositoryProvider).fetchCollectors(),
-);
-
-/// Vehicles (dispatcher plan UI).
-final vehiclesProvider = FutureProvider.autoDispose<List<Vehicle>>(
-  (ref) => ref.watch(collectionRepositoryProvider).fetchVehicles(),
 );
 
 /// Route list (backend scopes: collectors see their own only).

@@ -8,7 +8,9 @@ import 'collection_models.dart';
 
 /// Collection/route use-cases against the real backend. Errors
 /// normalize to [ApiException]; role rules and state-machine checks
-/// are enforced server-side (the UI never fakes them).
+/// are enforced server-side (the UI never fakes them). Dispatcher
+/// operations -- assignment, route planning, stop overrides -- live
+/// in the web dashboard (D-025) and are not called from the app.
 class CollectionRepository {
   CollectionRepository(this._client);
 
@@ -110,57 +112,6 @@ class CollectionRepository {
     }
   }
 
-  /// Dispatcher-only collector assignment.
-  Future<CollectionRequest> assign(int id, {required int collectorId}) async {
-    try {
-      final response = await _client.post(
-        '/collection-requests/$id/assign/',
-        data: {'collector_id': collectorId},
-      );
-      return CollectionRequest.fromJson(
-        Map<String, dynamic>.from(response.data as Map),
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  Future<List<Collector>> fetchCollectors() async {
-    try {
-      final response = await _client.get('/collectors/');
-      return parseResults(response.data).map(Collector.fromJson).toList();
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  Future<List<Vehicle>> fetchVehicles() async {
-    try {
-      final response = await _client.get('/vehicles/');
-      return parseResults(response.data).map(Vehicle.fromJson).toList();
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  /// Dispatcher-only DBSCAN run; counts are what the server computed.
-  Future<ClusteringRun> runClustering({double? epsM, int? minSamples}) async {
-    try {
-      final response = await _client.post(
-        '/clustering/runs/',
-        data: {
-          'eps_m': ?epsM,
-          'min_samples': ?minSamples,
-        },
-      );
-      return ClusteringRun.fromJson(
-        Map<String, dynamic>.from(response.data as Map),
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
   Future<List<PlannedRoute>> fetchRoutes() async {
     try {
       final response = await _client.get('/routes/');
@@ -173,50 +124,6 @@ class CollectionRepository {
   Future<PlannedRoute> fetchRoute(int id) async {
     try {
       final response = await _client.get('/routes/$id/');
-      return PlannedRoute.fromJson(
-        Map<String, dynamic>.from(response.data as Map),
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  /// Dispatcher-only route plan (conventional NN baseline).
-  Future<PlannedRoute> planRoute({
-    required int collectorId,
-    required String serviceDate,
-    int? vehicleId,
-    List<int>? requestIds,
-  }) async {
-    try {
-      final response = await _client.post(
-        '/routes/',
-        data: {
-          'collector_id': collectorId,
-          'service_date': serviceDate,
-          'vehicle_id': ?vehicleId,
-          'request_ids': ?requestIds,
-        },
-      );
-      return PlannedRoute.fromJson(
-        Map<String, dynamic>.from(response.data as Map),
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  /// Dispatcher-only manual override (audited server-side).
-  Future<PlannedRoute> overrideRoute(
-    int id, {
-    required List<int> stopRequestIds,
-    String note = '',
-  }) async {
-    try {
-      final response = await _client.post(
-        '/routes/$id/override/',
-        data: {'stop_request_ids': stopRequestIds, 'note': note},
-      );
       return PlannedRoute.fromJson(
         Map<String, dynamic>.from(response.data as Map),
       );

@@ -264,4 +264,63 @@ void main() {
     expect(adapter.count('POST /auth/register/'), 1);
     expect(await storage.accessToken(), 'a-new');
   });
+
+  testWidgets('refuses an administrator sign-in and clears the session', (
+    tester,
+  ) async {
+    adapter = FakeAdapter({
+      'POST /auth/login/': (o) => {
+        'access': 'access-admin',
+        'refresh': 'refresh-admin',
+        'role': 'administrator',
+        'first_name': 'Ada',
+      },
+      'GET /me/': (o) => mePayload(role: 'administrator'),
+    });
+
+    await tester.pumpWidget(buildApp());
+    await pumpFrames(tester);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'admin@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'Str0ng-Passw0rd!',
+    );
+    await tester.tap(find.text('Sign in'));
+    await pumpFrames(tester);
+
+    // D-025: the app serves citizen + collector only. The refused
+    // role never lands on home and its tokens are wiped.
+    expect(find.text('Welcome to PyroX'), findsOneWidget);
+    expect(find.textContaining('This app is for citizens and collectors'),
+        findsOneWidget);
+    expect(find.text('Welcome, Ada Lovelace'), findsNothing);
+    expect(await storage.accessToken(), isNull);
+    expect(await storage.refreshToken(), isNull);
+    expect(adapter.count('POST /auth/login/'), 1);
+    expect(adapter.count('GET /me/'), 1);
+  });
+
+  testWidgets('refuses a restored plant-manager session at startup', (
+    tester,
+  ) async {
+    await storage.saveTokens(access: 'stored-manager', refresh: 'r');
+    adapter = FakeAdapter({
+      'GET /me/': (o) => mePayload(role: 'plant_manager'),
+    });
+
+    await tester.pumpWidget(buildApp());
+    await pumpFrames(tester);
+
+    // Session restore hits the same role gate: login screen + a
+    // clear message, tokens wiped so the session cannot resume.
+    expect(find.text('Welcome to PyroX'), findsOneWidget);
+    expect(find.textContaining('This app is for citizens and collectors'),
+        findsOneWidget);
+    expect(await storage.accessToken(), isNull);
+    expect(await storage.refreshToken(), isNull);
+  });
 }

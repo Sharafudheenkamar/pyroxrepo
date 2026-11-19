@@ -57,6 +57,16 @@ class AuthController extends Notifier<AuthState> {
     if (hasToken != null && hasToken.isNotEmpty) {
       try {
         final user = await _repo.me();
+        if (AuthRepository.dashboardOnlyRoles.contains(user.role)) {
+          // D-025: a stored manager/admin session is refused the same
+          // way a fresh sign-in is -- tokens cleared, honest message.
+          await storage.clear();
+          state = const AuthState(
+            initialized: true,
+            errorMessage: AuthRepository.dashboardOnlyMessage,
+          );
+          return;
+        }
         state = AuthState(initialized: true, user: user);
         return;
       } on ApiException {
@@ -109,6 +119,16 @@ class AuthController extends Notifier<AuthState> {
   Future<void> refreshProfile() async {
     try {
       final user = await _repo.me();
+      if (AuthRepository.dashboardOnlyRoles.contains(user.role)) {
+        // Role changed to a dashboard-only account mid-session:
+        // end the session here too instead of showing a stale scope.
+        await _repo.logout();
+        state = const AuthState(
+          initialized: true,
+          errorMessage: AuthRepository.dashboardOnlyMessage,
+        );
+        return;
+      }
       state = state.copyWith(user: () => user);
     } on ApiException catch (e) {
       state = state.copyWith(errorMessage: () => e.message);

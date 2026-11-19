@@ -4,21 +4,18 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/widgets/state_views.dart';
-import '../auth/auth_controller.dart';
 import 'plant_controller.dart';
 import 'plant_models.dart';
 
 /// Plant directory (Phase 9): renders exactly what `GET /plants/`
 /// returns -- status, availability (or the honest "no capacity data"
-/// line) and nothing invented. New-plant creation is admin-only in
-/// the UI and enforced by the backend regardless.
+/// line) and nothing invented. Read-only in the app (D-025): plant
+/// create/edit and capacity/materials writes live in the dashboard.
 class PlantListScreen extends ConsumerWidget {
   const PlantListScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final auth = ref.watch(authControllerProvider);
-    final isAdmin = auth.user?.role == 'administrator';
     final plantsAsync = ref.watch(plantsProvider);
 
     Future<void> retry() async {
@@ -70,14 +67,6 @@ class PlantListScreen extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: isAdmin
-          ? FloatingActionButton.extended(
-              key: const Key('newPlantFab'),
-              onPressed: () => context.push('/plants/new'),
-              icon: const Icon(Icons.add),
-              label: const Text('New plant'),
-            )
-          : null,
       body: body,
     );
   }

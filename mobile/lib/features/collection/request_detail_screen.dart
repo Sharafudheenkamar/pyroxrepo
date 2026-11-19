@@ -9,7 +9,9 @@ import 'collection_models.dart';
 import 'collection_repository.dart';
 
 /// Request detail: immutable status timeline, provenance-honest
-/// metadata, and role-aware transition actions.
+/// metadata, and role-aware transition actions (D-025: citizens
+/// cancel their own requests, collectors advance their assigned
+/// work; assignment itself is a dashboard action).
 ///
 /// Which buttons appear is purely cosmetic -- every transition is
 /// re-validated server-side (state machine + ownership + role), so a
@@ -79,8 +81,6 @@ class _DetailBody extends ConsumerWidget {
   final String role;
   final Future<void> Function() onChanged;
 
-  bool get _isDispatcher =>
-      role == 'administrator' || role == 'plant_manager';
   bool get _isOwner => userId != null && request.requestedBy == userId;
   bool get _isActiveCollector =>
       role == 'collector' &&
@@ -88,9 +88,6 @@ class _DetailBody extends ConsumerWidget {
 
   /// Next states this caller may attempt (server re-validates).
   List<String> get _allowedTargets {
-    if (_isDispatcher) {
-      return RequestStatus.transitions[request.status]!.toList();
-    }
     if (_isOwner && request.status == RequestStatus.requested) {
       return const [RequestStatus.cancelled];
     }
@@ -239,13 +236,6 @@ class _DetailBody extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
           ],
-          if (_isDispatcher) ...[
-            _AssignCard(
-              request: request,
-              onAssigned: onChanged,
-            ),
-            const SizedBox(height: 16),
-          ],
           Text('Status history', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           if (events.isEmpty)
@@ -266,10 +256,6 @@ class _DetailBody extends ConsumerWidget {
     switch (target) {
       case RequestStatus.cancelled:
         return 'Cancel request';
-      case RequestStatus.scheduled:
-        return 'Mark scheduled';
-      case RequestStatus.assigned:
-        return 'Mark assigned';
       case RequestStatus.inProgress:
         return 'Start collection';
       case RequestStatus.completed:
@@ -319,109 +305,6 @@ class _TimelineTile extends StatelessWidget {
           event.createdAt,
         ].join(' · '),
         style: theme.textTheme.bodySmall,
-      ),
-    );
-  }
-}
-
-/// Dispatcher-only assignment card (backend enforces the role).
-class _AssignCard extends ConsumerStatefulWidget {
-  const _AssignCard({required this.request, required this.onAssigned});
-
-  final CollectionRequest request;
-  final Future<void> Function() onAssigned;
-
-  @override
-  ConsumerState<_AssignCard> createState() => _AssignCardState();
-}
-
-class _AssignCardState extends ConsumerState<_AssignCard> {
-  int? _selectedCollectorId;
-  bool _busy = false;
-
-  Future<void> _assign() async {
-    final collectorId = _selectedCollectorId;
-    if (collectorId == null) return;
-    setState(() => _busy = true);
-    try {
-      await ref
-          .read(collectionRepositoryProvider)
-          .assign(widget.request.id, collectorId: collectorId);
-      await widget.onAssigned();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Collector assigned.')),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final collectors = ref.watch(collectorsProvider);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Assign collector', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            collectors.when(
-              loading: () => const LinearProgressIndicator(),
-              error: (error, _) => Text(
-                'Collector directory unavailable.',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              data: (rows) => Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _selectedCollectorId,
-                      decoration: const InputDecoration(
-                        labelText: 'Collector',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: rows
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(
-                                c.fullName,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) =>
-                          setState(() => _selectedCollectorId = v),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton(
-                    key: const Key('assignButton'),
-                    onPressed:
-                        _busy || _selectedCollectorId == null ? null : _assign,
-                    child: _busy
-                        ? const SizedBox(
-                            height: 18,
-                            width: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Assign'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

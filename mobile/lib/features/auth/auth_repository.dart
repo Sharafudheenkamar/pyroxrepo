@@ -15,6 +15,18 @@ class AuthRepository {
   final ApiClient _client;
   final TokenStorage _storage;
 
+  /// Roles whose work lives in the web dashboard (D-025): the app
+  /// refuses their sessions instead of rendering a half-scoped UI.
+  ///
+  /// This is a client-side scope rule, NOT a security boundary --
+  /// every API permission is still enforced by the backend.
+  static const dashboardOnlyRoles = {'administrator', 'plant_manager'};
+
+  /// Shown when a dashboard-only account tries to use the app.
+  static const dashboardOnlyMessage =
+      'This app is for citizens and collectors. '
+      'Administrator and plant-manager work lives in the web dashboard.';
+
   /// Register a new citizen account, then sign in automatically
   /// (the register endpoint does not issue tokens).
   Future<AuthSession> register({
@@ -65,6 +77,15 @@ class AuthRepository {
     await _storage.saveTokens(access: tokens.access, refresh: tokens.refresh);
     try {
       final user = await me();
+      if (dashboardOnlyRoles.contains(user.role)) {
+        // D-025: manager/admin operations live in the web dashboard.
+        // The `on ApiException` below clears the just-stored tokens,
+        // so a refused role never leaves a usable session behind.
+        throw const ApiException(
+          code: 'role_not_supported',
+          message: dashboardOnlyMessage,
+        );
+      }
       return AuthSession(tokens: tokens, user: user);
     } on ApiException {
       await _storage.clear();

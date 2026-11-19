@@ -6,12 +6,14 @@ import '../../core/models/user_model.dart';
 import '../../core/widgets/state_views.dart';
 import '../auth/auth_controller.dart';
 
-/// Role-aware home dashboard.
+/// Role-aware home dashboard (D-025: citizen + collector only).
 ///
-/// Every role can reach the same seven modules -- the backend is the
-/// real security boundary (hiding a button is not security) -- but each
-/// role gets its own visual identity: hero gradient, icon, tagline,
-/// promoted "primary" actions, operations hint and section order.
+/// Each role gets its own module set -- citizens report waste and
+/// track their own requests, collectors work their assigned routes
+/// and review report status. Manager/administrator operations live
+/// in the web dashboard and the app refuses those logins entirely
+/// (see `AuthRepository.dashboardOnlyRoles`); the backend is still
+/// the real security boundary (hiding a button is not security).
 /// No numbers are invented on this screen: it renders the signed-in
 /// profile served by `GET /api/v1/me/` and links out to the live
 /// module screens.
@@ -119,6 +121,28 @@ const _credits = _Module(
   route: '/credits',
   entryKey: Key('creditsEntry'),
 );
+const _manageReports = _Module(
+  label: 'Review reports',
+  icon: Icons.fact_check_outlined,
+  route: '/reports/manage',
+  entryKey: Key('manageReportsEntry'),
+);
+
+/// The module set offered to each role (D-025).
+///
+/// The app serves citizen + collector only; anything else never gets
+/// past `AuthRepository.dashboardOnlyRoles`. Backend scoping is
+/// unchanged -- these lists only decide which entries this UI shows.
+List<_Module> _modulesFor(String role) => role == 'collector'
+    ? const [_collection, _routes, _manageReports, _plants]
+    : const [
+        _reportWaste,
+        _myReports,
+        _collection,
+        _dashboard,
+        _plants,
+        _credits,
+      ];
 
 // ---------------------------------------------------------------------
 // Per-role visual identity.
@@ -159,30 +183,6 @@ class _RoleStyle {
 
 _RoleStyle _styleFor(String role) {
   switch (role) {
-    case 'administrator':
-      return const _RoleStyle(
-        primaryHeader: 'Oversight',
-        tagline: 'Control panel',
-        icon: Icons.admin_panel_settings_outlined,
-        from: Color(0xFF4527A0),
-        to: Color(0xFF7E57C2),
-        primary: [_dashboard, _collection],
-        hint:
-            'Analytics are live database aggregates and every approval '
-            'action is enforced by the API, not by this screen.',
-      );
-    case 'plant_manager':
-      return const _RoleStyle(
-        primaryHeader: 'Operations',
-        tagline: 'Plant operations',
-        icon: Icons.factory_outlined,
-        from: Color(0xFF00695C),
-        to: Color(0xFF26A69A),
-        primary: [_plants, _dashboard],
-        hint:
-            'Capacity snapshots are recorded from a plant page; route '
-            'planning and forecasts are manager or administrator actions.',
-      );
     case 'collector':
       return const _RoleStyle(
         primaryHeader: 'Field tasks',
@@ -193,7 +193,8 @@ _RoleStyle _styleFor(String role) {
         primary: [_collection, _routes],
         hint:
             'The backend decides which requests are assigned to you; '
-            'Routes shows the planning output you can review.',
+            'Routes shows the planning output for your stops and '
+            'Review reports lets you move report status forward.',
       );
     default:
       return const _RoleStyle(
@@ -212,9 +213,7 @@ _RoleStyle _styleFor(String role) {
 }
 
 String _roleLabel(String role) => switch (role) {
-  'administrator' => 'Administrator',
   'collector' => 'Collector',
-  'plant_manager' => 'Plant manager',
   _ => 'Citizen',
 };
 
@@ -232,15 +231,9 @@ class _RoleDashboard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final style = _styleFor(user.role);
-    final secondary = [
-      _reportWaste,
-      _myReports,
-      _dashboard,
-      _collection,
-      _routes,
-      _plants,
-      _credits,
-    ].where((m) => !style.primary.contains(m)).toList();
+    final secondary = _modulesFor(user.role)
+        .where((m) => !style.primary.contains(m))
+        .toList();
 
     return Column(
       children: [

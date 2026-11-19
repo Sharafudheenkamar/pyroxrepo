@@ -383,9 +383,11 @@ stack.
     Add-account form (see the 2026-11-18 session entry) remains the
     only in-app role assignment.
 -   Status: Phase A (dashboard operations) implemented in this
-    session; Phase B (app role scope + login refusal for
-    manager/admin), Phase C (drawer/profile/change-password) and
-    Phase D (password reset) follow as separate commits.
+    session (commit `1c4bd79`); Phase B (app role scope + login
+    refusal for manager/admin + collector report review screen)
+    implemented in the same session; Phase C
+    (drawer/profile/change-password) and Phase D (password reset)
+    follow as separate commits.
 
 ## Pending decisions
 

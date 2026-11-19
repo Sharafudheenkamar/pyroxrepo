@@ -281,11 +281,11 @@ void main() {
     adapter = FakeAdapter({});
   });
 
-  testWidgets('admin plant list renders served status and honest '
+  testWidgets('plant list renders served status and honest '
       'availability', (tester) async {
     await seedSession();
     adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(role: 'administrator'),
+      'GET /me/': (o) => mePayload(),
       'GET /plants/': (o) => paginated([
         plantPayload(),
         plantPayload(
@@ -316,25 +316,9 @@ void main() {
       find.text('No capacity data recorded'),
       findsOneWidget,
     );
-    // Admin sees the create FAB and the recommend action.
-    expect(find.byKey(const Key('newPlantFab')), findsOneWidget);
-    expect(find.byKey(const Key('recommendAction')), findsOneWidget);
-  });
-
-  testWidgets('citizen never sees the new-plant action', (tester) async {
-    await seedSession();
-    adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(),
-      'GET /plants/': (o) => paginated([plantPayload()]),
-    });
-
-    await tester.pumpWidget(buildApp());
-    await pumpFrames(tester);
-    await open(tester, 'Plants');
-
-    expect(find.byKey(const Key('plantTile1')), findsOneWidget);
+    // Read-only directory (D-025): no create action anywhere in the
+    // app; the recommend action stays available to every role.
     expect(find.byKey(const Key('newPlantFab')), findsNothing);
-    // Recommendation stays available to every role.
     expect(find.byKey(const Key('recommendAction')), findsOneWidget);
   });
 
@@ -390,10 +374,10 @@ void main() {
   });
 
   testWidgets('plant detail shows materials, capacity provenance and '
-      'history', (tester) async {
+      'history read-only', (tester) async {
     await seedSession();
     adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(role: 'administrator'),
+      'GET /me/': (o) => mePayload(),
       'GET /plants/': (o) => paginated([plantPayload()]),
       'GET /plants/1/': (o) => plantPayload(),
       'GET /plants/1/capacity-snapshots/': (o) => paginated([
@@ -456,10 +440,12 @@ void main() {
     expect(find.byKey(const Key('material_hdpe')), findsOneWidget);
     expect(find.text('HDPE -- rejects'), findsOneWidget);
     expect(find.text('no rigid HDPE'), findsOneWidget);
-    // Admin capacity controls + latest capacity with provenance.
-    await reveal(tester, find.byKey(const Key('recordCapacityButton')));
-    expect(find.byKey(const Key('recordCapacityButton')), findsOneWidget);
-    expect(find.byKey(const Key('editPlantButton')), findsOneWidget);
+    // Read-only (D-025): no edit or capacity-recording controls
+    // exist in the app -- those are dashboard actions.
+    expect(find.byKey(const Key('recordCapacityButton')), findsNothing);
+    expect(find.byKey(const Key('editPlantButton')), findsNothing);
+    // Latest capacity with provenance (below the fold in the list).
+    await reveal(tester, find.byKey(const Key('latestCapacity')));
     expect(find.byKey(const Key('latestCapacity')), findsOneWidget);
     expect(
       find.text('400 kg available (measured)'),
@@ -577,67 +563,5 @@ void main() {
       find.text("• Plant explicitly rejects 'pet'. (no rigid HDPE)"),
       findsOneWidget,
     );
-  });
-
-  testWidgets('admin create form posts the profile payload', (
-    tester,
-  ) async {
-    await seedSession();
-    adapter = FakeAdapter({
-      'GET /me/': (o) => mePayload(role: 'administrator'),
-      'GET /plants/': (o) => paginated(const []),
-      'GET /waste-categories/': (o) => paginated([
-        categoryPayload(1, 'pet', 'PET'),
-      ]),
-      'POST /plants/': (o) {
-        final body = decodeJsonBody(o);
-        expect(body['name'], 'New Pyro Plant');
-        expect(body['latitude'], '6.900000');
-        expect(body['longitude'], '3.700000');
-        expect(body['operating_status'], 'active');
-        expect(body['daily_capacity_kg'], '250.00');
-        expect(body['receiving_constraints'], 'Weekdays only.');
-        return plantPayload(id: 9, name: 'New Pyro Plant');
-      },
-    });
-
-    await tester.pumpWidget(buildApp());
-    await pumpFrames(tester);
-    await open(tester, 'Plants');
-    // Empty list still offers the admin create action.
-    expect(find.byKey(const Key('newPlantFab')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('newPlantFab')));
-    await pumpFrames(tester);
-
-    await tester.enterText(
-      find.byKey(const Key('plantNameField')),
-      'New Pyro Plant',
-    );
-    await tester.enterText(
-      find.byKey(const Key('plantLatField')),
-      '6.900000',
-    );
-    await tester.enterText(
-      find.byKey(const Key('plantLonField')),
-      '3.700000',
-    );
-    await show(tester, find.byKey(const Key('plantCapacityField')));
-    await tester.enterText(
-      find.byKey(const Key('plantCapacityField')),
-      '250.00',
-    );
-    await show(tester, find.byKey(const Key('plantConstraintsField')));
-    await tester.enterText(
-      find.byKey(const Key('plantConstraintsField')),
-      'Weekdays only.',
-    );
-    await show(tester, find.byKey(const Key('submitPlant')));
-    await tester.tap(find.byKey(const Key('submitPlant')));
-    await pumpFrames(tester);
-
-    expect(adapter.count('POST /plants/'), 1);
-    expect(find.text('Plant created.'), findsOneWidget);
-    // Popped back to the (invalidated + refetched) list.
-    expect(find.text('No plants are registered yet.'), findsOneWidget);
   });
 }

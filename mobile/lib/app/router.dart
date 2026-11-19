@@ -15,12 +15,61 @@ import '../features/credits/credits_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/plants/plant_detail_screen.dart';
-import '../features/plants/plant_form_screen.dart';
 import '../features/plants/plant_list_screen.dart';
 import '../features/plants/recommend_screen.dart';
 import '../features/reports/report_detail_screen.dart';
 import '../features/reports/report_form_screen.dart';
 import '../features/reports/report_list_screen.dart';
+import '../features/reports/report_manage_screen.dart';
+
+/// Auth + role-scope redirect (D-025: the app serves citizen and
+/// collector only; manager/admin work lives in the web dashboard).
+///
+/// Pure function so the role matrix is unit-testable without
+/// pumping a whole app. This is UI scoping, NOT a security boundary
+/// -- the backend enforces the same rules on every API call.
+String? appRedirect({
+  required bool initialized,
+  required bool isAuthenticated,
+  required String role,
+  required String location,
+}) {
+  final isAuthScreen = location == '/login' || location == '/register';
+
+  // Still restoring the session -> only splash is allowed.
+  if (!initialized) {
+    return location == '/splash' ? null : '/splash';
+  }
+  // Signed out -> sign-in screens only.
+  if (!isAuthenticated) {
+    return isAuthScreen ? null : '/login';
+  }
+  // Signed in -> never sit on the sign-in screens.
+  if (isAuthScreen || location == '/splash') {
+    return '/home';
+  }
+
+  // Role scope: routes + report review are collector territory;
+  // report creation, "my reports", statistics, EcoCredits and the
+  // request form are citizen territory.
+  final isCollector = role == 'collector';
+  if (isCollector) {
+    const citizenOnly = {
+      '/reports',
+      '/reports/new',
+      '/collection/new',
+      '/credits',
+      '/dashboard',
+    };
+    if (citizenOnly.contains(location)) return '/home';
+  } else {
+    if (location == '/routes' || location.startsWith('/routes/')) {
+      return '/home';
+    }
+    if (location == '/reports/manage') return '/home';
+  }
+  return null;
+}
 
 /// Application router with auth guards.
 ///
@@ -46,8 +95,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/dashboard',
         builder: (context, state) => const DashboardScreen(),
       ),
-      // Waste reporting (Phase 3). `/reports/new` must be registered
-      // before `/reports/:id` so the literal wins the match.
+      // Waste reporting (Phase 3). `/reports/new` and
+      // `/reports/manage` must be registered before `/reports/:id`
+      // so the literals win the match.
       GoRoute(
         path: '/reports',
         builder: (context, state) => const ReportListScreen(),
@@ -55,6 +105,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/reports/new',
         builder: (context, state) => const ReportFormScreen(),
+      ),
+      // Collector report review (D-025): status transitions only.
+      GoRoute(
+        path: '/reports/manage',
+        builder: (context, state) => const ReportManageScreen(),
       ),
       GoRoute(
         path: '/reports/:id',
@@ -88,8 +143,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           routeId: int.parse(state.pathParameters['id']!),
         ),
       ),
-      // Plants + recommendation (Phase 9). Literals are registered
-      // before the `:id` variants so they win the match.
+      // Plants + recommendation (Phase 9). Read-only in the app:
+      // create/edit/capacity/materials live in the dashboard (D-025).
+      // Literals are registered before the `:id` variants so they
+      // win the match.
       GoRoute(
         path: '/plants',
         builder: (context, state) => const PlantListScreen(),
@@ -99,18 +156,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RecommendScreen(),
       ),
       GoRoute(
-        path: '/plants/new',
-        builder: (context, state) => const PlantFormScreen(),
-      ),
-      GoRoute(
         path: '/plants/:id',
         builder: (context, state) => PlantDetailScreen(
-          plantId: int.parse(state.pathParameters['id']!),
-        ),
-      ),
-      GoRoute(
-        path: '/plants/:id/edit',
-        builder: (context, state) => PlantFormScreen(
           plantId: int.parse(state.pathParameters['id']!),
         ),
       ),
@@ -123,22 +170,12 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
-      final location = state.matchedLocation;
-      final isAuthScreen = location == '/login' || location == '/register';
-
-      // Still restoring the session -> only splash is allowed.
-      if (!auth.initialized) {
-        return location == '/splash' ? null : '/splash';
-      }
-      // Signed out -> sign-in screens only.
-      if (!auth.isAuthenticated) {
-        return isAuthScreen ? null : '/login';
-      }
-      // Signed in -> never sit on the sign-in screens.
-      if (isAuthScreen || location == '/splash') {
-        return '/home';
-      }
-      return null;
+      return appRedirect(
+        initialized: auth.initialized,
+        isAuthenticated: auth.isAuthenticated,
+        role: auth.user?.role ?? '',
+        location: state.matchedLocation,
+      );
     },
   );
 });

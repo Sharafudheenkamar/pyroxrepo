@@ -145,6 +145,19 @@ class WasteReport {
   /// by their owner.
   bool get isEditable => status == 'submitted';
 
+  /// Legal next statuses (mirror of backend `REPORT_STATUS_TRANSITIONS`
+  /// in `apps/waste/models.py`). The backend re-validates every move --
+  /// this only decides which buttons the review UI offers.
+  static const transitions = <String, Set<String>>{
+    'submitted': {'under_review', 'rejected'},
+    'under_review': {'resolved', 'rejected'},
+    'resolved': <String>{},
+    'rejected': <String>{},
+  };
+
+  /// Next statuses offered for the served status (empty = terminal).
+  Set<String> get nextStatuses => transitions[status] ?? const <String>{};
+
   String get statusLabel => switch (status) {
     'submitted' => 'Submitted',
     'under_review' => 'Under review',

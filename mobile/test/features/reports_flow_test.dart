@@ -127,12 +127,12 @@ void main() {
     }
   }
 
-  Map<String, Object?> mePayload() => {
+  Map<String, Object?> mePayload({String role = 'citizen'}) => {
     'id': 1,
     'email': 'ada@example.com',
     'first_name': 'Ada',
     'last_name': 'Lovelace',
-    'role': 'citizen',
+    'role': role,
     'phone': '',
     'privacy_consent': false,
   };
@@ -149,7 +149,10 @@ void main() {
     'created_at': '2026-11-13T10:00:00+0000',
   };
 
-  Map<String, Object?> reportJson({int id = 7}) => {
+  Map<String, Object?> reportJson({
+    int id = 7,
+    String status = 'submitted',
+  }) => {
     'id': id,
     'owner': {
       'id': 1,
@@ -169,7 +172,7 @@ void main() {
     'colour': '',
     'condition': 'good',
     'contamination': 'none',
-    'status': 'submitted',
+    'status': status,
     // DRF DecimalFields serialise as JSON strings, exactly as the
     // live API returns them (this is what crashed on device once).
     'weight_value': '500.00',
@@ -526,5 +529,57 @@ void main() {
     expect(body, isNot(contains('name="latitude"')));
     expect(body, isNot(contains('name="longitude"')));
     expect(find.text('Welcome, Ada Lovelace'), findsOneWidget);
+  });
+
+  testWidgets('collector review screen transitions a report and shows '
+      'terminal states honestly', (tester) async {
+    await seedSession();
+    var listCalls = 0;
+    adapter = FakeAdapter({
+      'GET /me/': (o) => mePayload(role: 'collector'),
+      'GET /waste-reports/': (o) {
+        listCalls++;
+        return listJson([
+          // Still in the collector's workflow: two legal moves.
+          reportJson(id: 7, status: 'submitted'),
+          // Terminal: no buttons, honest note instead.
+          reportJson(id: 8, status: 'resolved'),
+        ]);
+      },
+      'POST /waste-reports/7/status/': (o) {
+        final body = postBody();
+        expect(jsonDecode(body), {'status': 'under_review'});
+        return reportJson(id: 7, status: 'under_review');
+      },
+    });
+
+    await tester.pumpWidget(buildApp());
+    await pumpFrames(tester);
+
+    // Collector home -> Review reports (D-025 module map).
+    await show(tester, find.byKey(const Key('manageReportsEntry')));
+    await tester.tap(find.byKey(const Key('manageReportsEntry')));
+    await pumpFrames(tester);
+
+    expect(find.text('Report review'), findsOneWidget);
+    expect(find.byKey(const Key('reportStatus7')), findsOneWidget);
+    expect(find.byKey(const Key('reportStatus_7_under_review')), findsOneWidget);
+    expect(find.byKey(const Key('reportStatus_7_rejected')), findsOneWidget);
+
+    // Legal move: submitted -> under_review.
+    await show(tester, find.byKey(const Key('reportStatus_7_under_review')));
+    await tester.tap(find.byKey(const Key('reportStatus_7_under_review')));
+    await pumpFrames(tester);
+
+    expect(adapter.count('POST /waste-reports/7/status/'), 1);
+    expect(find.text('Report #7 -> under review.'), findsOneWidget);
+    // The list was invalidated and refetched after the transition.
+    expect(listCalls, greaterThanOrEqualTo(2));
+
+    // Terminal report: no transition buttons, honest terminal note.
+    await show(tester, find.byKey(const Key('reportStatus8')));
+    expect(find.byKey(const Key('reportStatus_8_resolved')), findsNothing);
+    expect(find.byKey(const Key('reportStatus_8_rejected')), findsNothing);
+    expect(find.textContaining('Terminal state'), findsOneWidget);
   });
 }

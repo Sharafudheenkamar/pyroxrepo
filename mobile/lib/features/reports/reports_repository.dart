@@ -50,6 +50,25 @@ class ReportsRepository {
     }
   }
 
+  /// `POST /waste-reports/{id}/status/` -- lifecycle transition.
+  ///
+  /// Collector/administrator only; the backend re-validates the role
+  /// and `REPORT_STATUS_TRANSITIONS`, so an illegal move comes back
+  /// as an honest 400 instead of a silent no-op.
+  Future<WasteReport> changeStatus(int id, {required String status}) async {
+    try {
+      final response = await _client.post(
+        '/waste-reports/$id/status/',
+        data: {'status': status},
+      );
+      return WasteReport.fromJson(
+        Map<String, dynamic>.from(response.data as Map),
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
   /// Submit a report with its photo as one multipart request.
   ///
   /// Location coordinates are only ever sent together with

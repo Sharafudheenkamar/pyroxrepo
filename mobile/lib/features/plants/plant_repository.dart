@@ -7,8 +7,10 @@ import '../reports/report_models.dart' show parseResults;
 import 'plant_models.dart';
 
 /// Plant use-cases against the real backend. Errors normalize to
-/// [ApiException]; role rules (admin CRUD, manager capacity writes)
-/// are enforced server-side -- the UI never fakes them.
+/// [ApiException]. Read-only in the app (D-025): plant create/edit,
+/// capacity snapshots and accepted-materials writes are dashboard
+/// operations -- the backend still enforces their admin/manager
+/// roles for every client.
 class PlantRepository {
   PlantRepository(this._client);
 
@@ -43,42 +45,6 @@ class PlantRepository {
     }
   }
 
-  /// Administrator-only plant create (server enforces the role).
-  Future<Plant> createPlant(Map<String, Object?> data) async {
-    try {
-      final response = await _client.post('/plants/', data: data);
-      return Plant.fromJson(Map<String, dynamic>.from(response.data as Map));
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  /// Administrator-only plant update (server enforces the role).
-  Future<Plant> updatePlant(int id, Map<String, Object?> data) async {
-    try {
-      final response = await _client.patch('/plants/$id/', data: data);
-      return Plant.fromJson(Map<String, dynamic>.from(response.data as Map));
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  /// Administrator-only REPLACE of the whole accepted-materials set.
-  Future<List<PlantMaterial>> replaceMaterials(
-    int id,
-    List<Map<String, Object?>> materials,
-  ) async {
-    try {
-      final response = await _client.put(
-        '/plants/$id/materials/',
-        data: {'materials': materials},
-      );
-      return parseResults(response.data).map(PlantMaterial.fromJson).toList();
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
   /// Capacity history (newest first, server-ordered).
   Future<List<CapacitySnapshot>> fetchSnapshots(int plantId) async {
     try {
@@ -88,24 +54,6 @@ class PlantRepository {
       return parseResults(response.data)
           .map(CapacitySnapshot.fromJson)
           .toList();
-    } on DioException catch (e) {
-      throw ApiException.fromDio(e);
-    }
-  }
-
-  /// Record current availability (administrator/plant_manager only).
-  Future<CapacitySnapshot> createSnapshot(
-    int plantId,
-    Map<String, Object?> data,
-  ) async {
-    try {
-      final response = await _client.post(
-        '/plants/$plantId/capacity-snapshots/',
-        data: data,
-      );
-      return CapacitySnapshot.fromJson(
-        Map<String, dynamic>.from(response.data as Map),
-      );
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }

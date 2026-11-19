@@ -3,15 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/widgets/state_views.dart';
-import '../auth/auth_controller.dart';
 import 'collection_controller.dart';
 import 'collection_models.dart';
-import 'collection_repository.dart';
 
 /// Route detail (Phase 8): schematic stop map, feasibility with the
 /// server's honest violation list, the recorded assumptions behind
-/// every derived number, ordered stops with arrival estimates, the
-/// immutable audit trail, and a dispatcher-only manual override.
+/// every derived number, ordered stops with arrival estimates and the
+/// immutable audit trail. Read-only in the app (D-025): stop
+/// reordering is a dashboard action, so no override controls exist
+/// here -- the audit section still shows what was recorded.
 class RouteDetailScreen extends ConsumerWidget {
   const RouteDetailScreen({super.key, required this.routeId});
 
@@ -20,9 +20,6 @@ class RouteDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final routeAsync = ref.watch(routeDetailProvider(routeId));
-    final auth = ref.watch(authControllerProvider);
-    final isDispatcher = auth.user?.role == 'administrator' ||
-        auth.user?.role == 'plant_manager';
 
     Future<void> retry() async => ref.invalidate(routeDetailProvider(routeId));
 
@@ -43,11 +40,7 @@ class RouteDetailScreen extends ConsumerWidget {
     } else if (routeAsync.isLoading) {
       body = const LoadingView(label: 'Loading route…');
     } else {
-      body = _RouteBody(
-        route: routeAsync.value!,
-        isDispatcher: isDispatcher,
-        onChanged: retry,
-      );
+      body = _RouteBody(route: routeAsync.value!, onChanged: retry);
     }
 
     return Scaffold(
@@ -57,83 +50,25 @@ class RouteDetailScreen extends ConsumerWidget {
   }
 }
 
-class _RouteBody extends ConsumerStatefulWidget {
-  const _RouteBody({
-    required this.route,
-    required this.isDispatcher,
-    required this.onChanged,
-  });
+class _RouteBody extends StatelessWidget {
+  const _RouteBody({required this.route, required this.onChanged});
 
   final PlannedRoute route;
-  final bool isDispatcher;
+
+  /// Re-reads `GET /routes/{id}/` (pull-to-refresh).
   final Future<void> Function() onChanged;
-
-  @override
-  ConsumerState<_RouteBody> createState() => _RouteBodyState();
-}
-
-class _RouteBodyState extends ConsumerState<_RouteBody> {
-  bool _reordering = false;
-  late List<int> _order;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _order = widget.route.stops.map((s) => s.requestId).toList();
-  }
-
-  Future<void> _saveOrder() async {
-    setState(() => _busy = true);
-    try {
-      await ref.read(collectionRepositoryProvider).overrideRoute(
-            widget.route.id,
-            stopRequestIds: _order,
-            note: 'manual reorder from app',
-          );
-      await widget.onChanged();
-      if (!mounted) return;
-      setState(() {
-        _reordering = false;
-        _busy = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Route reordered; geometry recomputed and '
-              'audited.'),
-        ),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    }
-  }
-
-  void _move(int requestId, int delta) {
-    final index = _order.indexOf(requestId);
-    final target = index + delta;
-    if (index < 0 || target < 0 || target >= _order.length) return;
-    setState(() {
-      final tmp = _order[index];
-      _order[index] = _order[target];
-      _order[target] = tmp;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final route = widget.route;
+    final route = this.route;
     final distanceKm = route.totalDistanceM / 1000;
     final travelMin = (route.travelTimeS / 60).round();
     final serviceMin = (route.serviceTimeS / 60).round();
 
     return RefreshIndicator(
-      onRefresh: widget.onChanged,
+      onRefresh: onChanged,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -274,92 +209,39 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
           const SizedBox(height: 16),
 
           // --- stops ----------------------------------------------------
-          Row(
-            children: [
-              Expanded(
-                child: Text('Stops', style: theme.textTheme.titleMedium),
-              ),
-              if (widget.isDispatcher && route.status == 'planned')
-                TextButton(
-                  key: const Key('toggleReorder'),
-                  onPressed: () => setState(() {
-                    _reordering = !_reordering;
-                    _order = route.stops
-                        .map((s) => s.requestId)
-                        .toList();
-                  }),
-                  child: Text(_reordering ? 'Discard' : 'Reorder'),
-                ),
-            ],
-          ),
+          Text('Stops', style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
-          if (_reordering) ...[
-            for (final requestId in _order)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.drag_indicator),
-                title: Text('Request #$requestId'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      key: Key('up_$requestId'),
-                      icon: const Icon(Icons.arrow_upward),
-                      onPressed: () => _move(requestId, -1),
-                    ),
-                    IconButton(
-                      key: Key('down_$requestId'),
-                      icon: const Icon(Icons.arrow_downward),
-                      onPressed: () => _move(requestId, 1),
-                    ),
-                  ],
+          for (final stop in route.stops)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                key: Key('stop${stop.sequence}'),
+                leading: CircleAvatar(
+                  radius: 14,
+                  backgroundColor: stop.windowOk
+                      ? scheme.primaryContainer
+                      : scheme.errorContainer,
+                  child: Text(
+                    '${stop.sequence}',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ),
+                title: Text('Request #${stop.requestId}'),
+                subtitle: Text(
+                  [
+                    'Arrival ~${stop.arrivalLabel(route.startHour)}',
+                    if (stop.distanceFromPreviousM != null)
+                      '${(stop.distanceFromPreviousM! / 1000).toStringAsFixed(2)} km from previous',
+                    if (!stop.windowOk) 'TIME WINDOW MISSED',
+                    if (stop.request.estimatedWeightKg != null)
+                      '~${stop.request.estimatedWeightKg!.toStringAsFixed(1)} kg est.',
+                  ].join(' · '),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: stop.windowOk ? null : scheme.error,
+                  ),
                 ),
               ),
-            const SizedBox(height: 8),
-            FilledButton(
-              key: const Key('saveOrder'),
-              onPressed: _busy ? null : _saveOrder,
-              child: _busy
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Save new order'),
             ),
-          ] else
-            for (final stop in route.stops)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  key: Key('stop${stop.sequence}'),
-                  leading: CircleAvatar(
-                    radius: 14,
-                    backgroundColor: stop.windowOk
-                        ? scheme.primaryContainer
-                        : scheme.errorContainer,
-                    child: Text(
-                      '${stop.sequence}',
-                      style: theme.textTheme.labelMedium,
-                    ),
-                  ),
-                  title: Text('Request #${stop.requestId}'),
-                  subtitle: Text(
-                    [
-                      'Arrival ~${stop.arrivalLabel(route.startHour)}',
-                      if (stop.distanceFromPreviousM != null)
-                        '${(stop.distanceFromPreviousM! / 1000).toStringAsFixed(2)} km from previous',
-                      if (!stop.windowOk) 'TIME WINDOW MISSED',
-                      if (stop.request.estimatedWeightKg != null)
-                        '~${stop.request.estimatedWeightKg!.toStringAsFixed(1)} kg est.',
-                    ].join(' · '),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: stop.windowOk ? null : scheme.error,
-                    ),
-                  ),
-                ),
-              ),
           const SizedBox(height: 8),
 
           // --- audit trail ----------------------------------------------
