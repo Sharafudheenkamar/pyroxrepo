@@ -1,0 +1,171 @@
+{% extends "web/base.html" %}
+
+{% block title %}Route #{{ route.pk }} &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Route #{{ route.pk }}</h1>
+  <p class="muted">
+    <span class="tag">{{ route.get_status_display }}</span>
+    &middot; service date {{ route.service_date }}
+    &middot; {{ route.collector.email }}
+    {% if route.vehicle %}&middot; vehicle {{ route.vehicle.plate_number }}
+    {% endif %}
+    &middot; planned by {{ route.created_by.email }}
+  </p>
+</div>
+
+<section class="card">
+  <h2>Summary</h2>
+  <ul class="chips">
+    <li class="chip"><span>Stops</span><strong>{{ stops|length }}</strong></li>
+    <li class="chip"><span>Distance (m)</span><strong>{{ route.total_distance_m|floatformat:1 }}</strong></li>
+    <li class="chip"><span>Travel (s)</span><strong>{{ route.travel_time_s }}</strong></li>
+    <li class="chip"><span>Service (s)</span><strong>{{ route.service_time_s }}</strong></li>
+    <li class="chip">
+      <span>Feasible</span>
+      <strong>{% if route.feasible %}yes{% else %}no{% endif %}</strong>
+    </li>
+  </ul>
+
+  {% if route.violations %}
+  <p class="alert">Constraint violations recorded at planning time:</p>
+  <ul class="list">
+    {% for violation in route.violations %}
+    <li><span>{{ violation.type }}</span><strong>{{ violation.detail }}</strong></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <p class="note">All distances and times below are derived from these
+     recorded assumptions (rule-derived, not measured):</p>
+  <pre class="note">{{ assumptions_json }}</pre>
+</section>
+
+<section class="card">
+  <h2>Stops</h2>
+  {% if stops %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Request</th>
+          <th>Requested by</th>
+          <th class="num">Est. weight (kg)</th>
+          <th class="num">From previous (m)</th>
+          <th class="num">Arrival offset (s)</th>
+          <th>Window</th>
+          <th>Order</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for stop in stops %}
+        <tr>
+          <td>{{ stop.sequence }}</td>
+          <td>
+            <a href="{% url 'web:collection-detail' stop.request_id %}">
+              #{{ stop.request_id }}
+            </a>
+          </td>
+          <td>{{ stop.request.requested_by.email }}</td>
+          <td class="num">
+            {% if stop.request.estimated_weight_kg %}
+              {{ stop.request.estimated_weight_kg|floatformat:2 }}
+            {% else %}<span class="muted">not given</span>{% endif %}
+          </td>
+          <td class="num">
+            {% if stop.distance_from_previous_m %}
+              {{ stop.distance_from_previous_m|floatformat:1 }}
+            {% else %}<span class="muted">start</span>{% endif %}
+          </td>
+          <td class="num">{{ stop.arrival_offset_s }}</td>
+          <td>
+            {% if stop.window_ok %}<span class="tag tag-ok">ok</span>
+            {% else %}<span class="tag tag-warn">missed</span>{% endif %}
+          </td>
+          <td>
+            {% if reorderable %}
+            <span class="inline-form">
+              <form method="post"
+                    action="{% url 'web:route-detail' route.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="request_id"
+                       value="{{ stop.request_id }}">
+                <input type="hidden" name="direction" value="up">
+                <button class="btn btn-sm" type="submit"
+                        {% if forloop.first %}disabled{% endif %}>
+                  &uarr;
+                </button>
+              </form>
+              <form method="post"
+                    action="{% url 'web:route-detail' route.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="request_id"
+                       value="{{ stop.request_id }}">
+                <input type="hidden" name="direction" value="down">
+                <button class="btn btn-sm" type="submit"
+                        {% if forloop.last %}disabled{% endif %}>
+                  &darr;
+                </button>
+              </form>
+            </span>
+            {% else %}
+            <span class="muted">locked</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Moving a stop recomputes every distance and arrival
+     time from this route's own assumptions and appends an immutable
+     audit event. Reordering is only possible while the route is
+     planned.</p>
+  {% else %}
+  <p class="empty">This route has no stops.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Reorder history</h2>
+  {% if audit_rows %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Actor</th>
+          <th>Action</th>
+          <th>Note</th>
+          <th>Before / after</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in audit_rows %}
+        <tr>
+          <td>{{ row.event.created_at|date:"Y-m-d H:i" }}</td>
+          <td>{{ row.event.actor.email }}</td>
+          <td>{{ row.event.get_action_display }}</td>
+          <td>
+            {% if row.event.note %}{{ row.event.note }}
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td>
+            <details>
+              <summary>show</summary>
+              <pre>{{ row.before_json }}</pre>
+              <pre>{{ row.after_json }}</pre>
+            </details>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No manual reorders recorded.</p>
+  {% endif %}
+</section>
+{% endblock %}

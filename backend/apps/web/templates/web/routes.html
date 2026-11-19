@@ -1,0 +1,97 @@
+{% extends "web/base.html" %}
+
+{% block title %}Routes &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Collection routes</h1>
+  <p class="muted">{{ total }} route{{ total|pluralize }} &middot;
+     {{ shown }} shown &middot; distances are haversine and travel times
+     use the recorded assumptions (documented baseline solver, not an
+     optimiser)</p>
+</div>
+
+<section class="card">
+  <h2>Plan a route</h2>
+  <p class="note">Takes every routable request (scheduled or assigned,
+     with consented coordinates) that is not already on a planned
+     route, ordered by the nearest-neighbour baseline. The order and
+     all derived numbers can be adjusted afterwards on the route page.</p>
+  <form method="post" action="{% url 'web:routes' %}">
+    {% csrf_token %}
+    <div class="field">
+      <label for="{{ plan_form.collector.id_for_label }}">
+        {{ plan_form.collector.label }}
+      </label>
+      {{ plan_form.collector }}
+      {{ plan_form.collector.errors }}
+    </div>
+    <div class="field">
+      <label for="{{ plan_form.service_date.id_for_label }}">
+        {{ plan_form.service_date.label }}
+      </label>
+      {{ plan_form.service_date }}
+      {{ plan_form.service_date.errors }}
+    </div>
+    <div class="field">
+      <label for="{{ plan_form.vehicle.id_for_label }}">
+        {{ plan_form.vehicle.label }}
+      </label>
+      {{ plan_form.vehicle }}
+      {{ plan_form.vehicle.errors }}
+    </div>
+    <button class="btn btn-primary" type="submit">Plan route</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Newest service date first</h2>
+  {% if routes %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Service date</th>
+          <th>Collector</th>
+          <th>Vehicle</th>
+          <th>Status</th>
+          <th class="num">Stops</th>
+          <th class="num">Distance (m)</th>
+          <th>Feasible</th>
+          <th>Planned by</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for route in routes %}
+        <tr>
+          <td>
+            <a href="{% url 'web:route-detail' route.pk %}">#{{ route.pk }}</a>
+          </td>
+          <td>{{ route.service_date }}</td>
+          <td>{{ route.collector.email }}</td>
+          <td>
+            {% if route.vehicle %}{{ route.vehicle.plate_number }}
+            {% else %}<span class="muted">none</span>{% endif %}
+          </td>
+          <td><span class="tag">{{ route.get_status_display }}</span></td>
+          <td class="num">{{ route.stops.all|length }}</td>
+          <td class="num">{{ route.total_distance_m|floatformat:1 }}</td>
+          <td>
+            {% if route.feasible %}<span class="tag tag-ok">yes</span>
+            {% else %}<span class="tag tag-warn">violations</span>{% endif %}
+          </td>
+          <td>{{ route.created_by.email }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if shown < total %}
+  <p class="note">Showing the {{ shown }} newest of {{ total }} routes.</p>
+  {% endif %}
+  {% else %}
+  <p class="empty">No routes planned yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

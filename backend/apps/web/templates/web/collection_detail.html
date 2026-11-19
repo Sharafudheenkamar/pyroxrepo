@@ -1,0 +1,207 @@
+{% extends "web/base.html" %}
+
+{% block title %}Request #{{ collection_request.pk }} &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Collection request #{{ collection_request.pk }}</h1>
+  <p class="muted">
+    <span class="tag">{{ collection_request.get_status_display }}</span>
+    &middot; {{ collection_request.get_priority_display }} priority
+    &middot; requested by {{ collection_request.requested_by.email }}
+    &middot; {{ collection_request.created_at|date:"Y-m-d H:i" }}
+  </p>
+</div>
+
+<section class="card">
+  <h2>Details</h2>
+  <div class="scroll">
+    <table class="table">
+      <tbody>
+        <tr>
+          <td><strong>Status</strong></td>
+          <td>{{ collection_request.get_status_display }}</td>
+        </tr>
+        <tr>
+          <td><strong>Priority</strong></td>
+          <td>{{ collection_request.get_priority_display }}</td>
+        </tr>
+        <tr>
+          <td><strong>Estimated weight</strong></td>
+          <td>
+            {% if collection_request.estimated_weight_kg %}
+              {{ collection_request.estimated_weight_kg|floatformat:2 }} kg
+              <span class="muted">(user-entered estimate, not a
+              measurement)</span>
+            {% else %}<span class="muted">not given</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Location</strong></td>
+          <td>
+            {% if collection_request.has_location %}
+              {{ collection_request.latitude }},
+              {{ collection_request.longitude }}
+              {% if collection_request.location_consent %}
+                <span class="tag tag-ok">consented</span>
+              {% else %}<span class="tag tag-warn">no consent</span>{% endif %}
+            {% else %}<span class="muted">no coordinates</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Pickup window</strong></td>
+          <td>
+            {% if collection_request.earliest_at or collection_request.latest_at %}
+              {{ collection_request.earliest_at|date:"Y-m-d H:i"|default:"—" }}
+              &rarr; {{ collection_request.latest_at|date:"Y-m-d H:i"|default:"—" }}
+            {% else %}<span class="muted">none</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Waste report</strong></td>
+          <td>
+            {% if collection_request.waste_report %}
+              #{{ collection_request.waste_report.pk }}
+              ({{ collection_request.waste_report.get_status_display }})
+            {% else %}<span class="muted">none linked</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Active assignment</strong></td>
+          <td>
+            {% if active_assignment %}
+              {{ active_assignment.collector.email }}
+              <span class="muted">by {{ active_assignment.assigned_by.email }}
+              on {{ active_assignment.created_at|date:"Y-m-d H:i" }}</span>
+            {% else %}<span class="muted">unassigned</span>{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Note</strong></td>
+          <td>
+            {% if collection_request.note %}{{ collection_request.note }}
+            {% else %}<span class="muted">none</span>{% endif %}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Actions</h2>
+  <p class="note">Both dashboard roles dispatch here. Illegal moves are
+     refused by the backend state machine and change nothing; every
+     action is recorded in the history below.</p>
+
+  <form method="post" action="{% url 'web:collection-detail' collection_request.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="assign">
+    <div class="field">
+      <label for="{{ assign_form.collector.id_for_label }}">
+        Assign a collector
+      </label>
+      {{ assign_form.collector }}
+    </div>
+    <button class="btn btn-primary" type="submit">Assign</button>
+  </form>
+
+  <hr>
+
+  {% if allowed_targets %}
+  <form method="post" action="{% url 'web:collection-detail' collection_request.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="transition">
+    <div class="field">
+      <label for="id_to_status">Move to</label>
+      <select id="id_to_status" name="to_status">
+        {% for value, label in allowed_targets %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="id_note">Note</label>
+      <input type="text" id="id_note" name="note" maxlength="500"
+             placeholder="Optional note recorded in the audit trail">
+    </div>
+    <button class="btn btn-primary" type="submit">Apply transition</button>
+  </form>
+  {% else %}
+  <p class="empty">No legal transition from
+     {{ collection_request.get_status_display }}.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Status history</h2>
+  {% if events %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>From</th>
+          <th>To</th>
+          <th>Actor</th>
+          <th>Note</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event in events %}
+        <tr>
+          <td>{{ event.created_at|date:"Y-m-d H:i" }}</td>
+          <td>
+            {% if event.from_status %}{{ event.get_from_status_display }}
+            {% else %}<span class="muted">(created)</span>{% endif %}
+          </td>
+          <td>{{ event.get_to_status_display }}</td>
+          <td>{{ event.actor.email }}</td>
+          <td>
+            {% if event.note %}{{ event.note }}
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No status events recorded yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Assignment history</h2>
+  {% if assignments %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Collector</th>
+          <th>Assigned by</th>
+          <th>Since</th>
+          <th>State</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for assignment in assignments %}
+        <tr>
+          <td>{{ assignment.collector.email }}</td>
+          <td>{{ assignment.assigned_by.email }}</td>
+          <td>{{ assignment.created_at|date:"Y-m-d H:i" }}</td>
+          <td>
+            {% if assignment.active %}
+              <span class="tag tag-ok">active</span>
+            {% else %}<span class="tag">superseded</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">Never assigned.</p>
+  {% endif %}
+</section>
+{% endblock %}

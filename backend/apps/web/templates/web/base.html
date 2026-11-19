@@ -21,9 +21,13 @@
     <a href="{% url 'web:overview' %}"
        class="{% if request.resolver_match.url_name == 'overview' %}active{% endif %}">Overview</a>
     <a href="{% url 'web:collection' %}"
-       class="{% if request.resolver_match.url_name == 'collection' %}active{% endif %}">Collection</a>
+       class="{% if request.resolver_match.url_name == 'collection' or request.resolver_match.url_name == 'collection-detail' %}active{% endif %}">Collection</a>
+    <a href="{% url 'web:reports' %}"
+       class="{% if request.resolver_match.url_name == 'reports' %}active{% endif %}">Waste reports</a>
+    <a href="{% url 'web:routes' %}"
+       class="{% if request.resolver_match.url_name == 'routes' or request.resolver_match.url_name == 'route-detail' %}active{% endif %}">Routes</a>
     <a href="{% url 'web:plants' %}"
-       class="{% if request.resolver_match.url_name == 'plants' %}active{% endif %}">Plants</a>
+       class="{% if request.resolver_match.url_name == 'plants' or request.resolver_match.url_name == 'plant-edit' or request.resolver_match.url_name == 'plant-capacity' or request.resolver_match.url_name == 'plant-materials' %}active{% endif %}">Plants</a>
     <a href="{% url 'web:review' %}"
        class="{% if request.resolver_match.url_name == 'review' %}active{% endif %}">Review queue</a>
     {% if user.is_administrator %}

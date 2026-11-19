@@ -1,0 +1,111 @@
+{% extends "web/base.html" %}
+
+{% block title %}Waste reports &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Waste reports</h1>
+  <p class="muted">{{ total }} report{{ total|pluralize }} &middot;
+     {{ shown }} shown
+     {% if can_act %}&middot; status changes are administrator-only
+     {% else %}&middot; read-only for your role (status changes are
+     administrator-only){% endif %}</p>
+</div>
+
+<section class="card">
+  <h2>By status</h2>
+  <ul class="chips">
+    {% for row in by_status %}
+    <li class="chip">
+      <a href="{% url 'web:reports' %}?status={{ row.status }}"><span>{{ row.label }}</span></a>
+      <strong>{{ row.count }}</strong>
+    </li>
+    {% endfor %}
+    <li class="chip">
+      <a href="{% url 'web:reports' %}"><span>All</span></a>
+      <strong>{{ total }}</strong>
+    </li>
+  </ul>
+  {% if filter_status %}
+  <p class="note">Filtered to
+     <strong>{{ filter_status }}</strong> &mdash;
+     <a href="{% url 'web:reports' %}">clear filter</a>.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Newest first</h2>
+  {% if rows %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Reported by</th>
+          <th>Category</th>
+          <th>Status</th>
+          <th class="num">Weight (kg)</th>
+          <th>Provenance</th>
+          <th>Images</th>
+          <th>Created</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% with report=row.report %}
+        <tr>
+          <td>{{ report.pk }}</td>
+          <td>{{ report.owner.email }}</td>
+          <td>
+            {% if report.category %}{{ report.category.name }}
+            {% else %}<span class="muted">not declared</span>{% endif %}
+          </td>
+          <td><span class="tag">{{ report.get_status_display }}</span></td>
+          <td class="num">
+            {% if report.weight_kg %}{{ report.weight_kg|floatformat:3 }}
+            {% else %}<span class="muted">not given</span>{% endif %}
+          </td>
+          <td>{{ report.get_weight_source_display }}</td>
+          <td class="num">{{ report.images.all|length }}</td>
+          <td>{{ report.created_at|date:"Y-m-d H:i" }}</td>
+          <td>
+            {% if row.targets %}
+            <form class="inline-form" method="post"
+                  action="{% url 'web:reports' %}">
+              {% csrf_token %}
+              <input type="hidden" name="report_id" value="{{ report.pk }}">
+              <select name="status"
+                      aria-label="New status for report {{ report.pk }}">
+                {% for value, label in row.targets %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+              <button class="btn btn-primary btn-sm" type="submit">
+                Apply
+              </button>
+            </form>
+            {% elif can_act %}
+            <span class="muted">no legal move</span>
+            {% else %}
+            <span class="muted">read-only</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if shown < total %}
+  <p class="note">Showing the {{ shown }} newest of {{ total }}
+     reports.</p>
+  {% endif %}
+  {% else %}
+  <p class="empty">No waste reports recorded yet.</p>
+  {% endif %}
+  <p class="note">Lifecycle moves follow the stored transition table
+     (submitted &rarr; under review &rarr; resolved / rejected); an
+     illegal move is refused by the backend and changes nothing.</p>
+</section>
+{% endblock %}

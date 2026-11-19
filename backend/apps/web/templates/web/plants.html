@@ -6,7 +6,10 @@
 <div class="page-head">
   <h1>Pyrolysis plants</h1>
   <p class="muted">{{ rows|length }} registered &middot;
-     {{ stats.active }} active</p>
+     {{ stats.active }} active
+     {% if user.is_administrator %}
+     &middot; <a href="{% url 'web:plant-new' %}">Add plant</a>
+     {% endif %}</p>
 </div>
 
 <section class="card">
@@ -20,6 +23,7 @@
           <th>Address</th>
           <th class="num">Nameplate (kg/day)</th>
           <th>Latest capacity snapshot</th>
+          <th>Action</th>
         </tr>
       </thead>
       <tbody>
@@ -48,6 +52,15 @@
               {% if row.latest.note %}<br><span class="muted">{{ row.latest.note }}</span>{% endif %}
             {% else %}
               <span class="muted">No capacity data recorded</span>
+            {% endif %}
+          </td>
+          <td>
+            <a href="{% url 'web:plant-capacity' row.plant.pk %}">Capacity</a>
+            {% if user.is_administrator %}
+            &middot;
+            <a href="{% url 'web:plant-edit' row.plant.pk %}">Edit</a>
+            &middot;
+            <a href="{% url 'web:plant-materials' row.plant.pk %}">Materials</a>
             {% endif %}
           </td>
         </tr>

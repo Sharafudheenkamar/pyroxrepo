@@ -33,6 +33,7 @@
           <th class="num">Est. weight (kg)</th>
           <th>Report</th>
           <th>Created</th>
+          <th>Action</th>
         </tr>
       </thead>
       <tbody>
@@ -54,6 +55,11 @@
             {% else %}<span class="muted">none</span>{% endif %}
           </td>
           <td>{{ request_row.created_at|date:"Y-m-d H:i" }}</td>
+          <td>
+            <a href="{% url 'web:collection-detail' request_row.pk %}">
+              Open
+            </a>
+          </td>
         </tr>
         {% endfor %}
       </tbody>

@@ -23,12 +23,15 @@ grants access to these HTML pages only, never to ``/api/v1/``.
 """
 from __future__ import annotations
 
+import json
 from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.views import redirect_to_login
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Count, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -44,12 +47,39 @@ from django.views.decorators.http import (
 from apps.accounts.models import User
 from apps.analytics import services as analytics
 from apps.classification.models import ClassificationJob
-from apps.collection.models import CollectionRequest, CollectionRequestStatus
+from apps.collection.models import (
+    ALLOWED_TRANSITIONS,
+    CollectionRequest,
+    CollectionRequestStatus,
+    Route,
+)
+from apps.collection.routing import plan_route, reorder_route
+from apps.collection.services import assign_request, maybe_complete_route
 from apps.credits.models import EcoCreditRule
 from apps.credits.services import approve_rule
-from apps.plants.models import Plant, PlantOperatingStatus
+from apps.plants.models import (
+    Plant,
+    PlantAcceptedMaterial,
+    PlantOperatingStatus,
+)
+from apps.waste.models import (
+    REPORT_STATUS_TRANSITIONS,
+    ReportStatus,
+    WasteCategory,
+    WasteReport,
+)
 
-from .forms import WebLoginForm, WebUserCreateForm
+from .forms import (
+    CapacitySnapshotForm,
+    CollectionAssignForm,
+    CollectionTransitionForm,
+    PlantForm,
+    PlantMaterialsForm,
+    ReportStatusActionForm,
+    RoutePlanForm,
+    WebLoginForm,
+    WebUserCreateForm,
+)
 
 # --- brute-force protection for the HTML login (DRF throttles only
 # cover /api/v1/, and are disabled under the test runner, so the web
@@ -60,6 +90,8 @@ LOGIN_ATTEMPT_WINDOW_SECONDS = 300
 # Rows shown on the list pages (the full counts stay visible above).
 COLLECTION_PAGE_SIZE = 100
 REVIEW_QUEUE_PAGE_SIZE = 100
+REPORTS_PAGE_SIZE = 100
+ROUTES_PAGE_SIZE = 100
 
 
 # --------------------------------------------------------------------------
@@ -506,3 +538,541 @@ def credit_rule_approve(request: HttpRequest, pk: int) -> HttpResponse:
             f"'{rule.name}' v{rule.version} approved and activated.",
         )
     return redirect("web:credits")
+
+
+# --------------------------------------------------------------------------
+# Phase A: operational pages (waste reports, collection actions, routes,
+# plant management). These moved here from the mobile app so the app can
+# be scoped to citizen + collector (docs/DECISIONS.md D-025).
+# --------------------------------------------------------------------------
+def _flash_validation(request: HttpRequest, exc, prefix: str) -> None:
+    """Turn a Django ``ValidationError`` into one honest flash message.
+
+    ``exc.messages`` flattens dict-shaped errors to their messages, so
+    field codes never leak into the page -- only what went wrong.
+    """
+    messages.error(request, f"{prefix} {' '.join(exc.messages)}")
+
+
+@dashboard_required
+@require_http_methods(["GET", "POST"])
+def reports(request: HttpRequest) -> HttpResponse:
+    """Waste-report worklist for both dashboard roles.
+
+    GET is a read-only list with an optional ``?status=`` filter and
+    live per-status counts. Moving a report through its lifecycle is an
+    **administrator-only** POST validated against
+    ``REPORT_STATUS_TRANSITIONS`` (the same table the API enforces);
+    plant managers get the identical page with no action controls and a
+    403 from the backend if they POST anyway.
+    """
+    if request.method == "POST":
+        if not request.user.is_administrator:
+            return render(request, "web/forbidden.html", status=403)
+        return _handle_report_status_post(request)
+
+    status_filter = request.GET.get("status", "")
+    if status_filter not in ReportStatus.values:
+        status_filter = ""  # unknown filter -> unfiltered, never a 500
+    qs = (
+        WasteReport.objects.select_related("owner", "category")
+        .prefetch_related("images")
+        .order_by("-created_at")
+    )
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+
+    counts = {
+        row["status"]: row["n"]
+        for row in WasteReport.objects.values("status").annotate(
+            n=Count("id")
+        )
+    }
+    labels = dict(ReportStatus.choices)
+    can_act = request.user.is_administrator
+
+    rows = []
+    for report in qs[:REPORTS_PAGE_SIZE]:
+        targets = []
+        if can_act:
+            targets = [
+                (value, labels[value])
+                for value in sorted(REPORT_STATUS_TRANSITIONS[report.status])
+            ]
+        rows.append({"report": report, "targets": targets})
+
+    return render(
+        request,
+        "web/reports.html",
+        {
+            "rows": rows,
+            "can_act": can_act,
+            "filter_status": status_filter,
+            "by_status": [
+                {
+                    "status": status,
+                    "label": label,
+                    "count": counts.get(status, 0),
+                }
+                for status, label in ReportStatus.choices
+            ],
+            "total": WasteReport.objects.count(),
+            "shown": len(rows),
+        },
+    )
+
+
+def _handle_report_status_post(request: HttpRequest) -> HttpResponse:
+    """Administrator-only status move (role checked by the caller)."""
+    form = ReportStatusActionForm(request.POST)
+    if not form.is_valid():
+        messages.error(
+            request, "Report not updated. Choose a valid target status."
+        )
+        return redirect("web:reports")
+
+    report = get_object_or_404(WasteReport, pk=form.cleaned_data["report_id"])
+    target = form.cleaned_data["status"]
+    labels = dict(ReportStatus.choices)
+    if target not in REPORT_STATUS_TRANSITIONS[report.status]:
+        messages.error(
+            request,
+            f"Report #{report.pk} cannot move from "
+            f"'{report.get_status_display()}' to '{labels[target]}'.",
+        )
+        return redirect("web:reports")
+
+    report.status = target
+    report.save(update_fields=["status", "updated_at"])
+    messages.success(
+        request, f"Report #{report.pk} is now {labels[target]}."
+    )
+    return redirect("web:reports")
+
+
+@dashboard_required
+@require_http_methods(["GET", "POST"])
+def collection_detail(request: HttpRequest, pk: int) -> HttpResponse:
+    """One collection request: details, actions and audit history.
+
+    Both dashboard roles are dispatchers here: they may assign a
+    collector and apply any LEGAL transition; ``assign_request`` and
+    ``transition_to`` (the same services the API uses) reject illegal
+    moves with a ``ValidationError`` that is flashed, never applied.
+    """
+    collection_request = get_object_or_404(
+        CollectionRequest.objects.select_related(
+            "requested_by", "waste_report", "waste_report__category"
+        ).prefetch_related("status_events__actor"),
+        pk=pk,
+    )
+    if request.method == "POST":
+        return _handle_collection_action_post(request, collection_request)
+
+    active = (
+        collection_request.assignments.filter(active=True)
+        .select_related("collector", "assigned_by")
+        .first()
+    )
+    labels = dict(CollectionRequestStatus.choices)
+    return render(
+        request,
+        "web/collection_detail.html",
+        {
+            "collection_request": collection_request,
+            "active_assignment": active,
+            "assignments": list(collection_request.assignments.all()),
+            "events": list(collection_request.status_events.all()),
+            "assign_form": CollectionAssignForm(),
+            "allowed_targets": [
+                (value, labels[value])
+                for value in sorted(
+                    ALLOWED_TRANSITIONS[collection_request.status]
+                )
+            ],
+        },
+    )
+
+
+def _handle_collection_action_post(
+    request: HttpRequest, collection_request: CollectionRequest
+) -> HttpResponse:
+    """Assign or transition one request (POST-only, CSRF-protected)."""
+    redirect_to = redirect("web:collection-detail", pk=collection_request.pk)
+    action = request.POST.get("action")
+    labels = dict(CollectionRequestStatus.choices)
+
+    if action == "assign":
+        form = CollectionAssignForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request, "Assignment failed. Choose a collector."
+            )
+            return redirect_to
+        if collection_request.status in {
+            CollectionRequestStatus.COMPLETED,
+            CollectionRequestStatus.CANCELLED,
+        }:
+            messages.error(
+                request, "A terminal request cannot be assigned."
+            )
+            return redirect_to
+        collector = form.cleaned_data["collector"]
+        try:
+            assign_request(
+                collection_request, collector, actor=request.user
+            )
+        except DjangoValidationError as exc:
+            _flash_validation(request, exc, "Assignment failed.")
+            return redirect_to
+        messages.success(
+            request,
+            f"Request #{collection_request.pk} assigned to "
+            f"{collector.email}.",
+        )
+        return redirect_to
+
+    if action == "transition":
+        form = CollectionTransitionForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Status not changed. Choose a valid target status.",
+            )
+            return redirect_to
+        target = form.cleaned_data["to_status"]
+        try:
+            collection_request.transition_to(
+                target,
+                actor=request.user,
+                note=form.cleaned_data.get("note", ""),
+            )
+        except DjangoValidationError as exc:
+            _flash_validation(request, exc, "Status not changed.")
+            return redirect_to
+        # Same honest route-completion rule as the API: a route whose
+        # stops are all collected completes itself.
+        for route in Route.objects.filter(
+            stops__request=collection_request,
+            status=Route.Status.PLANNED,
+        ).distinct():
+            maybe_complete_route(route)
+        messages.success(
+            request,
+            f"Request #{collection_request.pk} is now {labels[target]}.",
+        )
+        return redirect_to
+
+    messages.error(request, "Unknown action.")
+    return redirect_to
+
+
+@dashboard_required
+@require_http_methods(["GET", "POST"])
+def routes(request: HttpRequest) -> HttpResponse:
+    """Route list + plan form (dispatcher pages moved from the app).
+
+    POST delegates to ``routing.plan_route``: every routable request
+    not already on a planned route is taken, ordered by the documented
+    nearest-neighbour baseline, and recorded with its assumptions.
+    """
+    if request.method == "POST":
+        form = RoutePlanForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Route not planned. Choose a collector and a service date.",
+            )
+            return redirect("web:routes")
+        try:
+            route = plan_route(
+                collector=form.cleaned_data["collector"],
+                service_date=form.cleaned_data["service_date"],
+                created_by=request.user,
+                vehicle=form.cleaned_data.get("vehicle") or None,
+            )
+        except DjangoValidationError as exc:
+            _flash_validation(request, exc, "Route not planned.")
+            return redirect("web:routes")
+        messages.success(
+            request,
+            f"Route #{route.pk} planned for {route.collector.email} on "
+            f"{route.service_date} with {len(route.stops.all())} stop(s).",
+        )
+        return redirect("web:route-detail", pk=route.pk)
+
+    rows = list(
+        Route.objects.select_related("collector", "vehicle", "created_by")
+        .prefetch_related("stops")
+        .order_by("-service_date", "-pk")[:ROUTES_PAGE_SIZE]
+    )
+    return render(
+        request,
+        "web/routes.html",
+        {
+            "routes": rows,
+            "plan_form": RoutePlanForm(),
+            "total": Route.objects.count(),
+            "shown": len(rows),
+        },
+    )
+
+
+@dashboard_required
+@require_http_methods(["GET", "POST"])
+def route_detail(request: HttpRequest, pk: int) -> HttpResponse:
+    """One planned route: stops, assumptions, violations, reordering.
+
+    Reordering is POST-only and delegates to ``routing.reorder_route``,
+    which recomputes ALL derived geometry from the route's own recorded
+    assumptions and appends an immutable audit event.
+    """
+    route = get_object_or_404(
+        Route.objects.select_related("collector", "vehicle", "created_by")
+        .prefetch_related(
+            "stops__request__requested_by", "audit_events__actor"
+        ),
+        pk=pk,
+    )
+    if request.method == "POST":
+        return _handle_route_reorder_post(request, route)
+
+    stops = list(route.stops.all())  # Meta ordering: sequence asc
+    audit_rows = []
+    for event in route.audit_events.all():
+        audit_rows.append(
+            {
+                "event": event,
+                "before_json": json.dumps(
+                    event.before, indent=2, sort_keys=True
+                ),
+                "after_json": json.dumps(
+                    event.after, indent=2, sort_keys=True
+                ),
+            }
+        )
+    return render(
+        request,
+        "web/route_detail.html",
+        {
+            "route": route,
+            "stops": stops,
+            "reorderable": (
+                route.status == Route.Status.PLANNED and len(stops) > 1
+            ),
+            "assumptions_json": json.dumps(
+                route.assumptions, indent=2, sort_keys=True
+            ),
+            "audit_rows": audit_rows,
+        },
+    )
+
+
+def _handle_route_reorder_post(
+    request: HttpRequest, route: Route
+) -> HttpResponse:
+    """Move one stop up/down, then recompute the whole route."""
+    redirect_to = redirect("web:route-detail", pk=route.pk)
+    if route.status != Route.Status.PLANNED:
+        messages.error(
+            request,
+            "Only planned routes can be reordered "
+            f"(this route is {route.get_status_display().lower()}).",
+        )
+        return redirect_to
+
+    direction = request.POST.get("direction")
+    if direction not in {"up", "down"}:
+        messages.error(request, "Unknown reorder action.")
+        return redirect_to
+    try:
+        stop_request_id = int(request.POST.get("request_id", ""))
+    except (TypeError, ValueError):
+        messages.error(request, "Missing stop to move.")
+        return redirect_to
+
+    ordered = [stop.request_id for stop in route.stops.all()]
+    if stop_request_id not in ordered:
+        messages.error(request, "That stop is not on this route.")
+        return redirect_to
+    index = ordered.index(stop_request_id)
+    swap_with = index - 1 if direction == "up" else index + 1
+    if not 0 <= swap_with < len(ordered):
+        messages.warning(
+            request,
+            "The stop is already at the "
+            + ("top." if direction == "up" else "bottom."),
+        )
+        return redirect_to
+    ordered[index], ordered[swap_with] = ordered[swap_with], ordered[index]
+
+    try:
+        reorder_route(
+            route,
+            ordered,
+            actor=request.user,
+            note="Reordered from the web dashboard.",
+        )
+    except DjangoValidationError as exc:
+        _flash_validation(request, exc, "Order not changed.")
+        return redirect_to
+    messages.success(
+        request,
+        f"Route #{route.pk} stop order updated; distances and arrival "
+        "times were recomputed from the route's recorded assumptions.",
+    )
+    return redirect_to
+
+
+@admin_required
+@require_http_methods(["GET", "POST"])
+def plant_new(request: HttpRequest) -> HttpResponse:
+    """Administrator-only plant creation (same rules as the API)."""
+    if request.method == "POST":
+        form = PlantForm(request.POST)
+        if form.is_valid():
+            plant = form.save()
+            messages.success(request, f"Plant '{plant.name}' created.")
+            return redirect("web:plants")
+        messages.error(request, "Plant not created. Fix the errors below.")
+    else:
+        form = PlantForm()
+    return render(
+        request, "web/plant_form.html", {"form": form, "plant": None}
+    )
+
+
+@admin_required
+@require_http_methods(["GET", "POST"])
+def plant_edit(request: HttpRequest, pk: int) -> HttpResponse:
+    """Administrator-only plant profile edit."""
+    plant = get_object_or_404(Plant, pk=pk)
+    if request.method == "POST":
+        form = PlantForm(request.POST, instance=plant)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f"Plant '{plant.name}' updated.")
+            return redirect("web:plants")
+        messages.error(request, "Plant not saved. Fix the errors below.")
+    else:
+        form = PlantForm(instance=plant)
+    return render(
+        request, "web/plant_form.html", {"form": form, "plant": plant}
+    )
+
+
+@dashboard_required
+@require_http_methods(["GET", "POST"])
+def plant_capacity(request: HttpRequest, pk: int) -> HttpResponse:
+    """Record a capacity snapshot (administrator or plant manager).
+
+    The reading is stamped with the submitting user and its provenance;
+    availability shown elsewhere is always derived from the LATEST
+    snapshot, never from this form's inputs directly.
+    """
+    plant = get_object_or_404(Plant, pk=pk)
+    snapshots = list(
+        plant.capacity_snapshots.select_related("recorded_by")[:50]
+    )
+    if request.method == "POST":
+        form = CapacitySnapshotForm(request.POST)
+        if form.is_valid():
+            snapshot = form.save(commit=False)
+            snapshot.plant = plant
+            snapshot.recorded_by = request.user
+            try:
+                snapshot.save()  # model clean(): available <= total
+            except DjangoValidationError as exc:
+                _flash_validation(request, exc, "Snapshot not recorded.")
+            else:
+                messages.success(
+                    request,
+                    f"Capacity snapshot for {plant.name} on "
+                    f"{snapshot.snapshot_date} recorded as "
+                    f"'{snapshot.get_provenance_display()}'.",
+                )
+                return redirect("web:plant-capacity", pk=plant.pk)
+        else:
+            messages.error(
+                request,
+                "Snapshot not recorded. Fix the errors below.",
+            )
+    else:
+        form = CapacitySnapshotForm()
+    return render(
+        request,
+        "web/plant_capacity.html",
+        {
+            "plant": plant,
+            "form": form,
+            "snapshots": snapshots,
+            "latest": plant.latest_capacity_snapshot(),
+        },
+    )
+
+
+@admin_required
+@require_http_methods(["GET", "POST"])
+def plant_materials(request: HttpRequest, pk: int) -> HttpResponse:
+    """Replace-all editor for a plant's accepted-material decisions.
+
+    Administrator only (reference data); the submitted set replaces the
+    stored set exactly -- categories left unchecked become UNSPECIFIED,
+    which the recommender treats as incompatible rather than guessing.
+    """
+    plant = get_object_or_404(Plant, pk=pk)
+    current = list(plant.accepted_materials.select_related("category"))
+    if request.method == "POST":
+        form = PlantMaterialsForm(request.POST)
+        if form.is_valid():
+            accepted = list(form.cleaned_data["accepted"])
+            rejected = list(form.cleaned_data["rejected"])
+            with transaction.atomic():
+                plant.accepted_materials.all().delete()
+                PlantAcceptedMaterial.objects.bulk_create(
+                    [
+                        PlantAcceptedMaterial(
+                            plant=plant,
+                            category=category,
+                            is_accepted=True,
+                        )
+                        for category in accepted
+                    ]
+                    + [
+                        PlantAcceptedMaterial(
+                            plant=plant,
+                            category=category,
+                            is_accepted=False,
+                        )
+                        for category in rejected
+                    ]
+                )
+            messages.success(
+                request,
+                f"{plant.name}: {len(accepted)} accepted, "
+                f"{len(rejected)} rejected, "
+                f"{WasteCategory.objects.count() - len(accepted) - len(rejected)} "
+                "left unspecified.",
+            )
+            return redirect("web:plant-materials", pk=plant.pk)
+        messages.error(
+            request, "Materials not saved. Fix the errors below."
+        )
+    else:
+        form = PlantMaterialsForm(
+            initial={
+                "accepted": [
+                    row.category_id for row in current if row.is_accepted
+                ],
+                "rejected": [
+                    row.category_id
+                    for row in current
+                    if not row.is_accepted
+                ],
+            }
+        )
+    return render(
+        request,
+        "web/plant_materials.html",
+        {"plant": plant, "form": form, "rows": current},
+    )

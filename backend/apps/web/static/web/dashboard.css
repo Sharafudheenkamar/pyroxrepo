@@ -394,6 +394,57 @@ form { display: inline; }
 .auth-card form, .auth-card .field { display: block; }
 .auth-card form + form, .auth-card p + form { margin-top: 10px; }
 
+/* ------------------------------------------- Phase A: operation forms */
+.field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 15px;
+  font-family: inherit;
+  background: #fbfcfe;
+}
+.field textarea:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(232, 89, 12, 0.15);
+  background: #fff;
+}
+
+.inline-form { display: inline-flex; align-items: center; gap: 6px; }
+.inline-form select {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  background: #fbfcfe;
+}
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.chip a { color: inherit; }
+.chip a:hover { text-decoration: underline; }
+
+.materials-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 4px 16px;
+}
+.materials-grid li { font-size: 14px; }
+
+.assumptions {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 13.5px;
+}
+.assumptions dt { color: var(--muted); }
+.assumptions dd { margin: 0; }
+
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 860px) {
   .topbar { padding: 12px 16px; gap: 12px; }

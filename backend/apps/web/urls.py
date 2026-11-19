@@ -15,7 +15,27 @@ urlpatterns = [
     path("login/", views.login_view, name="login"),
     path("logout/", views.logout_view, name="logout"),
     path("collection/", views.collection, name="collection"),
+    path(
+        "collection/<int:pk>/",
+        views.collection_detail,
+        name="collection-detail",
+    ),
+    path("reports/", views.reports, name="reports"),
+    path("routes/", views.routes, name="routes"),
+    path("routes/<int:pk>/", views.route_detail, name="route-detail"),
     path("plants/", views.plants, name="plants"),
+    path("plants/new/", views.plant_new, name="plant-new"),
+    path("plants/<int:pk>/edit/", views.plant_edit, name="plant-edit"),
+    path(
+        "plants/<int:pk>/capacity/",
+        views.plant_capacity,
+        name="plant-capacity",
+    ),
+    path(
+        "plants/<int:pk>/materials/",
+        views.plant_materials,
+        name="plant-materials",
+    ),
     path("review/", views.review_queue, name="review"),
     # Administrator-only pages (also guarded inside the views).
     path("users/", views.users, name="users"),

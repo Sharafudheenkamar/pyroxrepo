@@ -1,0 +1,68 @@
+{% extends "web/base.html" %}
+
+{% block title %}Materials &middot; {{ plant.name }} &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Accepted materials &mdash; {{ plant.name }}</h1>
+  <p class="muted">Administrator-only reference data. The submitted set
+     REPLACES the stored set: a category checked nowhere is
+     <strong>unspecified</strong>, and the recommender treats
+     unspecified as incompatible rather than guessing.</p>
+</div>
+
+<section class="card">
+  <h2>Current decisions</h2>
+  {% if rows %}
+  <div class="scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Material</th>
+          <th>Decision</th>
+          <th>Updated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.category.name }} <span class="muted">({{ row.category.slug }})</span></td>
+          <td>
+            {% if row.is_accepted %}
+              <span class="tag tag-ok">accepted</span>
+            {% else %}<span class="tag tag-warn">rejected</span>{% endif %}
+          </td>
+          <td>{{ row.updated_at|date:"Y-m-d H:i" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No material decisions recorded &mdash; every category
+     is unspecified for this plant.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Edit decisions</h2>
+  <form method="post" action="{% url 'web:plant-materials' plant.pk %}">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <p class="alert">{{ form.non_field_errors }}</p>
+    {% endif %}
+    <div class="field">
+      <label for="{{ form.accepted.id_for_label }}">{{ form.accepted.label }}</label>
+      {{ form.accepted }}
+      {{ form.accepted.errors }}
+    </div>
+    <div class="field">
+      <label for="{{ form.rejected.id_for_label }}">{{ form.rejected.label }}</label>
+      {{ form.rejected }}
+      {{ form.rejected.errors }}
+    </div>
+    <button class="btn btn-primary" type="submit">Save decisions</button>
+    <a class="btn" href="{% url 'web:plants' %}">Back to plants</a>
+  </form>
+</section>
+{% endblock %}

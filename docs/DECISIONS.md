@@ -342,6 +342,51 @@ stack.
     `CLASSIFICATION_RULES_VERSION`, `YOLO_CONFIDENCE_THRESHOLD`,
     `OCR_LANGUAGES`.
 
+### D-025: The mobile app is citizen + collector; operations and management live in the web dashboard
+
+-   Decision: The Flutter app is scoped to **citizen** and
+    **collector** only. Every dispatcher / manager / administrator
+    operation moves to the server-rendered dashboard
+    (`/dashboard/`, D-006 superseded):
+
+    -   **citizen:** report waste, my reports, my collection
+        requests (+ create), EcoCredits, statistics, read-only plants;
+        no routes.
+    -   **collector:** assigned collection work (`mine=1`), own
+        routes, read-only plants, and waste-report status management;
+        no report creation, no statistics, no EcoCredits, no
+        dispatcher UI.
+    -   **plant_manager / administrator:** the web dashboard only --
+        overview, collection (incl. detail with assign + status
+        transitions), waste reports (admin status actions, manager
+        read-only), routes (list + plan + stop reorder), plants
+        (create/edit = admin; capacity snapshots = admin/manager;
+        accepted-materials editor = admin), review queue, accounts
+        (admin), credit rules (admin).
+
+    Dashboard pages added for this: `/dashboard/reports/`,
+    `/dashboard/collection/<id>/`, `/dashboard/routes/`,
+    `/dashboard/routes/<id>/`, `/dashboard/plants/new|<id>/edit|
+    <id>/capacity|<id>/materials/`.
+-   Reason: one app serving four roles had grown role branches in
+    every screen; the operations (assignment, route planning, plant
+    CRUD) are desk work that belongs in the dashboard the managers
+    already use, while the app's field/citizen flows stay simple.
+-   Security boundary unchanged: this is a **UI split, not a
+    permission change**. Backend permissions are untouched -- e.g.
+    `POST /waste-reports/` and `POST /collection-requests/` still
+    accept any authenticated role (hiding the button in the app is
+    not security), report status still requires collector/admin, and
+    every `/dashboard/` view keeps its own `dashboard_required` /
+    `admin_required` gate with 403 enforced server-side. Public
+    self-registration still forces `citizen`; the dashboard
+    Add-account form (see the 2026-11-18 session entry) remains the
+    only in-app role assignment.
+-   Status: Phase A (dashboard operations) implemented in this
+    session; Phase B (app role scope + login refusal for
+    manager/admin), Phase C (drawer/profile/change-password) and
+    Phase D (password reset) follow as separate commits.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.
@@ -351,4 +396,6 @@ stack.
 -   ~~Dataset sources and final class taxonomy.~~ -- resolved by
     D-021 (TrashNet++, 2-class subset of the fixed 6-class map; full
     6-class taxonomy still needs PyroX-annotated data).
--   Whether a separate web-based admin dashboard is required.
+-   ~~Whether a separate web-based admin dashboard is required.~~ --
+    resolved by D-006 (superseded 2026-11-14) and D-025 (2026-11-19):
+    the dashboard exists and now owns all manager/admin operations.
