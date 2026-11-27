@@ -38,6 +38,9 @@
       <button class="btn btn-primary btn-block" type="submit">Sign in</button>
     </form>
 
+    <p class="note"><a href="{% url 'web:password-reset-request' %}">Forgot
+      password?</a></p>
+
     <p class="note">Role checks happen on the server: a page you are not
       allowed to open answers <strong>403</strong>, whether or not its
       link is visible.</p>

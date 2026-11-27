@@ -7,6 +7,7 @@ from apps.waste.models import WasteCategory
 
 from .models import (
     EcoCreditAccount,
+    EcoCreditEstimate,
     EcoCreditRule,
     EcoCreditTransaction,
 )
@@ -135,3 +136,62 @@ class RuleTransactionSerializer(serializers.Serializer):
     idempotency_key = serializers.CharField(max_length=100)
     reference = serializers.CharField(max_length=100, required=False, allow_blank=True)
     note = serializers.CharField(max_length=255, required=False, allow_blank=True)
+
+
+class EcoCreditEstimateSerializer(serializers.ModelSerializer):
+    rule_name = serializers.SerializerMethodField()
+    transaction_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EcoCreditEstimate
+        fields = [
+            "id",
+            "state",
+            "subject_type",
+            "subject_id",
+            "quantity_kg",
+            "quantity_provenance",
+            "rule",
+            "rule_name",
+            "factor",
+            "formula",
+            "credits",
+            "breakdown",
+            "idempotency_key",
+            "transaction_id",
+            "issued_by",
+            "issued_at",
+            "created_by",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def get_transaction_id(self, obj) -> int | None:
+        return obj.transaction_id
+
+    def get_rule_name(self, obj) -> str | None:
+        if obj.rule_id is None:
+            return None
+        return f"{obj.rule.name} v{obj.rule.version}"
+
+
+class CreditEstimateCreateSerializer(serializers.Serializer):
+    """Create a pre-ledger estimate (state decided server-side)."""
+
+    subject_type = serializers.ChoiceField(
+        choices=["fuel_prediction", "actual_production", "waste_forecast"]
+    )
+    subject_id = serializers.IntegerField()
+    quantity_kg = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001")
+    )
+    quantity_provenance = serializers.ChoiceField(
+        choices=["model_predicted", "measured", "user_entered"]
+    )
+    rule_id = serializers.IntegerField()
+
+
+class IssueEstimateSerializer(serializers.Serializer):
+    """Admin issue body: optional explicit recipient."""
+
+    user_id = serializers.IntegerField(required=False, allow_null=True)

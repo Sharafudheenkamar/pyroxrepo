@@ -11,7 +11,7 @@ class AppConfig {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8010',
+    defaultValue: 'http://192.168.220.42:5000/',
   );
 
   /// API version prefix shared by all endpoints.

@@ -1,0 +1,85 @@
+{
+  "per_target": {
+    "hdpe_kg": {
+      "mae": 8.437092,
+      "rmse": 10.883372,
+      "mape_percent": 116.386478,
+      "pinball_loss": 5.237608,
+      "coverage_90_percent": 75.666667,
+      "n": 1800
+    },
+    "ldpe_kg": {
+      "mae": 8.644582,
+      "rmse": 11.476037,
+      "mape_percent": 121.455138,
+      "pinball_loss": 5.363312,
+      "coverage_90_percent": 74.166667,
+      "n": 1800
+    },
+    "other_kg": {
+      "mae": 7.340839,
+      "rmse": 9.413949,
+      "mape_percent": 122.678142,
+      "pinball_loss": 4.647144,
+      "coverage_90_percent": 71.611111,
+      "n": 1800
+    },
+    "pet_kg": {
+      "mae": 9.020869,
+      "rmse": 12.03161,
+      "mape_percent": 103.480514,
+      "pinball_loss": 5.546937,
+      "coverage_90_percent": 79.888889,
+      "n": 1800
+    },
+    "pp_kg": {
+      "mae": 8.408555,
+      "rmse": 11.333991,
+      "mape_percent": 122.837126,
+      "pinball_loss": 5.30167,
+      "coverage_90_percent": 78.555556,
+      "n": 1800
+    },
+    "ps_kg": {
+      "mae": 7.422486,
+      "rmse": 10.16443,
+      "mape_percent": 117.541293,
+      "pinball_loss": 4.61257,
+      "coverage_90_percent": 77.777778,
+      "n": 1800
+    },
+    "pvc_kg": {
+      "mae": 5.736352,
+      "rmse": 7.722511,
+      "mape_percent": 125.557309,
+      "pinball_loss": 3.654205,
+      "coverage_90_percent": 69.0,
+      "n": 1800
+    },
+    "total_kg": {
+      "mae": 14.517252,
+      "rmse": 18.717346,
+      "mape_percent": 15.019761,
+      "pinball_loss": 9.234603,
+      "coverage_90_percent": 74.444444,
+      "n": 1800
+    }
+  },
+  "pooled": {
+    "mae": 8.691003,
+    "rmse": 11.860019,
+    "mape_percent": 105.618642,
+    "pinball_loss": 5.449756,
+    "coverage_90_percent": 75.138889,
+    "n": 14400
+  },
+  "total_kg": {
+    "mae": 14.517252,
+    "rmse": 18.717346,
+    "mape_percent": 15.019761,
+    "pinball_loss": 9.234603,
+    "coverage_90_percent": 74.444444,
+    "n": 1800
+  },
+  "scope": "held-out SYNTHETIC chronological split; academic demonstration metrics, NOT real-plant accuracy"
+}

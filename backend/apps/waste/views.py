@@ -29,6 +29,7 @@ from apps.waste.models import (
     ReportStatus,
     WasteCategory,
     WasteReport,
+    WasteSubmission,
 )
 from apps.waste.serializers import (
     ReportStatusSerializer,
@@ -36,6 +37,8 @@ from apps.waste.serializers import (
     WasteReportCreateSerializer,
     WasteReportSerializer,
     WasteReportUpdateSerializer,
+    WasteSubmissionCreateSerializer,
+    WasteSubmissionSerializer,
 )
 from apps.waste.services import delete_report_images
 
@@ -193,3 +196,51 @@ class ReportImageContentView(APIView):
         response["X-Content-Type-Options"] = "nosniff"
         response["Cache-Control"] = "private, max-age=300"
         return response
+
+
+# ---------------------------------------------------------------------------
+# Waste submissions for FAISS recommendation (spec sections 5/7)
+# ---------------------------------------------------------------------------
+def permitted_submissions(user) -> QuerySet:
+    """Own submissions for citizens; every submission for staff."""
+    qs = WasteSubmission.objects.select_related("created_by").order_by(
+        "code", "-created_at"
+    )
+    if user.is_administrator or user.is_collector or user.is_plant_manager:
+        return qs
+    return qs.filter(created_by=user)
+
+
+class WasteSubmissionListCreateView(generics.ListCreateAPIView):
+    """GET own submissions (staff see all) / POST create one."""
+
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return WasteSubmissionCreateSerializer
+        return WasteSubmissionSerializer
+
+    def get_queryset(self) -> QuerySet:
+        return permitted_submissions(self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        submission = serializer.save()
+        return Response(
+            WasteSubmissionSerializer(submission).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class WasteSubmissionDetailView(generics.RetrieveAPIView):
+    """GET one submission (scoped: other users' rows are 404)."""
+
+    serializer_class = WasteSubmissionSerializer
+
+    def get_object(self) -> WasteSubmission:
+        return get_object_or_404(
+            permitted_submissions(self.request.user),
+            pk=self.kwargs["pk"],
+        )

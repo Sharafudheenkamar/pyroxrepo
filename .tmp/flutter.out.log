@@ -1,0 +1,32 @@
+Launching lib\main.dart on SM A336E in debug mode...
+Running Gradle task 'assembleDebug'...                             69.0s
+√ Built build\app\outputs\flutter-apk\app-debug.apk
+Installing build\app\outputs\flutter-apk\app-debug.apk...           7.5s
+I/FlutterActivityAndFragmentDelegate(30665): If you are attempting to set --enable-dart-profiling via Intent extras to launch a Flutter component outside of using the Flutter CLI, note that support for setting engine flags on Android via Intent will soon be dropped; see https://github.com/flutter/flutter/issues/180686 for more information on this breaking change. To migrate, set --enable-dart-profiling or any other flags specified via Intent extras on the command line instead or see https://github.com/flutter/flutter/blob/main/docs/engine/Flutter-Android-Engine-Flags.md for alternative methods.
+D/FlutterJNI(30665): Beginning load of flutter...
+D/FlutterJNI(30665): flutter (null) was loaded normally!
+I/flutter (30665): [IMPORTANT:flutter/shell/platform/android/android_context_vk_impeller.cc(62)] Using the Impeller rendering backend (Vulkan).
+D/FlutterGeolocator(30665): Attaching Geolocator to activity
+D/FlutterRenderer(30665): Width is zero. 0,0
+D/FlutterGeolocator(30665): Creating service.
+D/FlutterGeolocator(30665): Binding to location service.
+D/FlutterRenderer(30665): Width is zero. 0,0
+D/FlutterJNI(30665): Sending viewport metrics to the engine.
+D/FlutterGeolocator(30665): Geolocator foreground service connected
+D/FlutterGeolocator(30665): Initializing Geolocator services
+D/FlutterGeolocator(30665): Flutter engine connected. Connected engine count 1
+D/FlutterJNI(30665): Sending viewport metrics to the engine.
+D/ProfileInstaller(30665): Installing profile for com.pyrox.pyrox
+Syncing files to device SM A336E...                              1,831ms
+
+Flutter run key commands.
+r Hot reload. 
+R Hot restart.
+h List all available interactive commands.
+d Detach (terminate "flutter run" but leave application running).
+c Clear the screen
+q Quit (terminate the application on the device).
+
+A Dart VM Service on SM A336E is available at: http://127.0.0.1:61177/Tao2p59p_UY=/
+The Flutter DevTools debugger and profiler on SM A336E is available at: http://127.0.0.1:61177/Tao2p59p_UY=/devtools/?uri=ws://127.0.0.1:61177/Tao2p59p_UY=/ws
+Lost connection to device.

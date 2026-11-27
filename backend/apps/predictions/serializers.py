@@ -3,7 +3,13 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import CarbonMethodology, Forecast
+from .models import (
+    CarbonMethodology,
+    CarbonSavingsEstimate,
+    Forecast,
+    FuelProductionPrediction,
+    TFTForecast,
+)
 
 
 class ForecastSerializer(serializers.ModelSerializer):
@@ -93,3 +99,101 @@ class CarbonMethodologyCreateSerializer(serializers.ModelSerializer):
 
 class CarbonEstimateSerializer(serializers.Serializer):
     weight_kg = serializers.DecimalField(max_digits=12, decimal_places=4)
+
+
+class FuelPredictSerializer(serializers.Serializer):
+    """POST body for an XGB fuel-yield prediction."""
+
+    plant_id = serializers.IntegerField(required=False, allow_null=True)
+    features = serializers.DictField(
+        help_text="Raw model features (polymer kg, moisture, "
+        "temperature, reactor type, ...). Missing keys are recorded "
+        "as submitted; the adapter never invents them.",
+    )
+
+
+class FuelPredictionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FuelProductionPrediction
+        fields = [
+            "id",
+            "plant",
+            "predicted_oil_yield_kg",
+            "model_version",
+            "model_status",
+            "provenance",
+            "data_source",
+            "is_synthetic",
+            "created_by",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class TFTForecastRunSerializer(serializers.Serializer):
+    """POST body for running a TFT forecast (optional horizons)."""
+
+    horizons = serializers.ListField(
+        child=serializers.ChoiceField(choices=[7, 30, 90]),
+        required=False,
+        allow_empty=True,
+    )
+
+    def validate_horizons(self, value):
+        return sorted({int(h) for h in value}) or [7, 30, 90]
+
+
+class TFTForecastSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TFTForecast
+        fields = [
+            "id",
+            "run_id",
+            "location_id",
+            "location_name",
+            "horizon_days",
+            "forecast_origin",
+            "forecast_start",
+            "forecast_end",
+            "predicted_total_kg",
+            "q10_total_kg",
+            "q90_total_kg",
+            "polymer_kg",
+            "model_version",
+            "provenance",
+            "data_source",
+            "is_synthetic",
+            "generated_by",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class CarbonSavingsRequestSerializer(serializers.Serializer):
+    horizon_days = serializers.ChoiceField(choices=[7, 30, 90])
+
+
+class CarbonSavingsEstimateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CarbonSavingsEstimate
+        fields = [
+            "id",
+            "basis",
+            "horizon_days",
+            "location_id",
+            "source_weight_kg",
+            "forecast_total_kg",
+            "recovery_rate",
+            "recovery_rate_label",
+            "emission_factor_kg_co2e_per_kg",
+            "factor_source",
+            "potential_kg_co2e",
+            "verified_kg_co2e",
+            "verification_status",
+            "formula",
+            "provenance",
+            "breakdown",
+            "created_by",
+            "created_at",
+        ]
+        read_only_fields = fields

@@ -1,0 +1,42 @@
+2026-11-12 11:34:30.898 IST [24092] LOG:  starting PostgreSQL 18.1 on x86_64-windows, compiled by msvc-19.44.35221, 64-bit
+2026-11-12 11:34:30.908 IST [24092] LOG:  could not bind IPv6 address "::1": Permission denied
+2026-11-12 11:34:30.908 IST [24092] LOG:  could not bind IPv4 address "127.0.0.1": Permission denied
+2026-11-12 11:34:30.908 IST [24092] WARNING:  could not create listen socket for "localhost"
+2026-11-12 11:34:30.908 IST [24092] FATAL:  could not create any TCP/IP sockets
+2026-11-12 11:34:30.911 IST [24092] LOG:  database system is shut down
+2026-11-12 11:37:48.494 IST [6424] LOG:  starting PostgreSQL 18.1 on x86_64-windows, compiled by msvc-19.44.35221, 64-bit
+2026-11-12 11:37:48.505 IST [6424] LOG:  listening on IPv6 address "::1", port 5440
+2026-11-12 11:37:48.506 IST [6424] LOG:  listening on IPv4 address "127.0.0.1", port 5440
+2026-11-12 11:37:48.604 IST [15580] LOG:  database system was shut down at 2026-11-12 11:34:11 IST
+2026-11-12 11:37:48.614 IST [6424] LOG:  database system is ready to accept connections
+2026-11-12 11:39:35.642 IST [6424] LOG:  client backend (PID 7288) was terminated by exception 0xC0000142
+2026-11-12 11:39:35.642 IST [6424] HINT:  See C include file "ntstatus.h" for a description of the hexadecimal value.
+2026-11-12 11:39:35.642 IST [6424] LOG:  terminating any other active server processes
+2026-11-12 11:39:35.659 IST [6424] LOG:  all server processes terminated; reinitializing
+2026-11-12 11:39:35.774 IST [6424] LOG:  startup process (PID 27632) was terminated by exception 0xC0000142
+2026-11-12 11:39:35.774 IST [6424] HINT:  See C include file "ntstatus.h" for a description of the hexadecimal value.
+2026-11-12 11:39:35.774 IST [6424] LOG:  aborting startup due to startup process failure
+2026-11-12 11:39:35.784 IST [6424] LOG:  database system is shut down
+2026-11-12 11:41:05.822 IST [3684] LOG:  starting PostgreSQL 18.1 on x86_64-windows, compiled by msvc-19.44.35221, 64-bit
+2026-11-12 11:41:05.829 IST [3684] LOG:  listening on IPv6 address "::1", port 5440
+2026-11-12 11:41:05.829 IST [3684] LOG:  listening on IPv4 address "127.0.0.1", port 5440
+2026-11-12 11:41:05.943 IST [29980] LOG:  database system was interrupted; last known up at 2026-11-12 11:37:48 IST
+2026-11-12 11:41:11.523 IST [29980] LOG:  could not open file "./server.log": sharing violation
+2026-11-12 11:41:11.523 IST [29980] DETAIL:  Continuing to retry for 30 seconds.
+2026-11-12 11:41:11.523 IST [29980] HINT:  You might have antivirus, backup, or similar software interfering with the database system.
+2026-11-12 11:41:38.315 IST [29980] LOG:  syncing data directory (fsync), elapsed time: 32.37 s, current path: .
+2026-11-12 11:41:38.333 IST [29980] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-11-12 11:41:38.346 IST [29980] LOG:  redo starts at 0/17F1220
+2026-11-12 11:41:38.361 IST [29980] LOG:  invalid record length at 0/1838CC8: expected at least 24, got 0
+2026-11-12 11:41:38.361 IST [29980] LOG:  redo done at 0/1838C90 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.01 s
+2026-11-12 11:41:38.369 IST [9984] LOG:  checkpoint starting: end-of-recovery immediate wait
+2026-11-12 11:41:38.434 IST [9984] LOG:  checkpoint complete: wrote 38 buffers (0.2%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.011 s, sync=0.032 s, total=0.071 s; sync files=10, longest=0.006 s, average=0.004 s; distance=286 kB, estimate=286 kB; lsn=0/1838CC8, redo lsn=0/1838CC8
+2026-11-12 11:41:38.481 IST [3684] LOG:  database system is ready to accept connections
+2026-11-12 11:42:30.863 IST [3684] LOG:  client backend (PID 24228) was terminated by exception 0xC0000142
+2026-11-12 11:42:30.863 IST [3684] HINT:  See C include file "ntstatus.h" for a description of the hexadecimal value.
+2026-11-12 11:42:30.864 IST [3684] LOG:  terminating any other active server processes
+2026-11-12 11:42:30.881 IST [3684] LOG:  all server processes terminated; reinitializing
+2026-11-12 11:42:31.001 IST [3684] LOG:  startup process (PID 12820) was terminated by exception 0xC0000142
+2026-11-12 11:42:31.001 IST [3684] HINT:  See C include file "ntstatus.h" for a description of the hexadecimal value.
+2026-11-12 11:42:31.001 IST [3684] LOG:  aborting startup due to startup process failure
+2026-11-12 11:42:31.012 IST [3684] LOG:  database system is shut down

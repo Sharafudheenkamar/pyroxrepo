@@ -2,6 +2,8 @@ from django.urls import path
 
 from apps.credits.views import (
     CreditAccountView,
+    CreditEstimateIssueView,
+    CreditEstimateListCreateView,
     CreditRuleApproveView,
     CreditRuleListCreateView,
     CreditTransactionCreateView,
@@ -35,5 +37,15 @@ urlpatterns = [
         "credits/rules/<int:pk>/approve/",
         CreditRuleApproveView.as_view(),
         name="credit-rule-approve",
+    ),
+    path(
+        "credits/estimates/",
+        CreditEstimateListCreateView.as_view(),
+        name="credit-estimate-list",
+    ),
+    path(
+        "credits/estimates/<int:pk>/issue/",
+        CreditEstimateIssueView.as_view(),
+        name="credit-estimate-issue",
     ),
 ]

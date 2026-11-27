@@ -1,0 +1,28 @@
+{
+  "seed": 42,
+  "start_date": "2025-11-21",
+  "last_date": "2026-11-20",
+  "days_per_location": 365,
+  "train": {
+    "from": "2025-11-21",
+    "to": "2026-05-24",
+    "days": 185
+  },
+  "validation": {
+    "from": "2026-05-25",
+    "to": "2026-08-22",
+    "days": 90
+  },
+  "test": {
+    "from": "2026-08-23",
+    "to": "2026-11-20",
+    "days": 90
+  },
+  "encoder_days": 60,
+  "forecast_input_window": {
+    "from": "2026-06-24",
+    "to": "2026-08-22",
+    "days": 60
+  },
+  "note": "chronological split; test-period actuals are for evaluation only and never fed as forecast input"
+}

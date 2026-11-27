@@ -1,0 +1,89 @@
+{
+  "class_mapping": {
+    "Cable": "non_plastic_unknown",
+    "E-waste": "non_plastic_unknown",
+    "Glass": "non_plastic_unknown",
+    "Medical Waste": "non_plastic_unknown",
+    "Metal": "non_plastic_unknown",
+    "Plastics": "other_plastic_object",
+    "can": "non_plastic_unknown"
+  },
+  "converter": "ml/scripts/convert_trashnetpp.py",
+  "data_yaml_sha256": "c265402029d79ac1a8884775c233627857c8a5b7c4b7cf21b81f1bbe84768b74",
+  "dropped_copy_files": [
+    "train/20250616_204613_jpg.rf.2decfd5b02a65a7485a0beaf973edec8 - Copy.jpg",
+    "train/20250616_204719_jpg.rf.fd42d0c8568995f52ad897bbef465fac - Copy.jpg",
+    "train/20250616_204725_jpg.rf.94d9794df1e4f6bccad619d74d8cc5bf - Copy.jpg",
+    "train/20250616_204733_jpg.rf.643b44bd3837eac428f6fa42cd8934cb - Copy.jpg",
+    "train/20250616_204754_jpg.rf.c0c70991f3ee528e4c799bd98e047b3b - Copy.jpg",
+    "train/20250616_204836_jpg.rf.cac7b85b7e479805d92ac1925fa823a0 - Copy.jpg",
+    "train/20250616_204848_jpg.rf.8adadd40d69196729cb6632a7665359e - Copy.jpg",
+    "train/20250616_204851_jpg.rf.8a729ca92cf3617f8406ad37db800b8e - Copy.jpg",
+    "test/20250616_193908_jpg.rf.ef195cd990c6b98d9a9c525d2fc3241a - Copy.jpg",
+    "test/20250616_194000_jpg.rf.e9b87bd190b07c3b26c5ad3ca43a7f90 - Copy.jpg",
+    "test/20250616_195100_jpg.rf.aeddee9994cb029cb52b4d17287ae80f - Copy.jpg",
+    "test/20250616_195120_jpg.rf.c52c954c3b61fa02ce588252dbfe719d - Copy.jpg",
+    "test/20250616_195149_jpg.rf.870b9f0c3eb1a5eb67c938ce1d9176c8 - Copy.jpg"
+  ],
+  "generated_utc": "2026-11-17T11:01:39+00:00",
+  "repaired_lines": [
+    {
+      "dropped_fields": 22,
+      "file": "suggested-9T6sCdOkAW9oo4LmrsJW_jpg.rf.15ec5d8d754a2ebe3294b7d44b694bc6.txt",
+      "kept_fields": 5,
+      "kept_line": "5 0.5660000000000001 0.6396396390625 0.5860000000000001 0.6126126125"
+    }
+  ],
+  "source": {
+    "commit": "d77c18c0b0a0e382479b0da395dfdf0c290b2927",
+    "licence": "CC BY 4.0",
+    "mendeley_doi": "10.17632/mr67c82zw7.2",
+    "repository": "https://github.com/AbdullahAlNoman20/TrashNet",
+    "source_names": [
+      "Cable",
+      "E-waste",
+      "Glass",
+      "Medical Waste",
+      "Metal",
+      "Plastics",
+      "can"
+    ]
+  },
+  "splits": {
+    "test": {
+      "background": 0,
+      "boxes_in": 677,
+      "boxes_out": 677,
+      "dropped_copies": 5,
+      "images": 260,
+      "labels": 260,
+      "orphan_labels_skipped": 0
+    },
+    "train": {
+      "background": 9,
+      "boxes_in": 4648,
+      "boxes_out": 4648,
+      "dropped_copies": 8,
+      "images": 1825,
+      "labels": 1825,
+      "orphan_labels_skipped": 0
+    },
+    "val": {
+      "background": 1,
+      "boxes_in": 1260,
+      "boxes_out": 1260,
+      "dropped_copies": 0,
+      "images": 515,
+      "labels": 515,
+      "orphan_labels_skipped": 0
+    }
+  },
+  "target_ids": {
+    "non_plastic_unknown": 1,
+    "other_plastic_object": 0
+  },
+  "target_names": {
+    "0": "other_plastic_object",
+    "1": "non_plastic_unknown"
+  }
+}

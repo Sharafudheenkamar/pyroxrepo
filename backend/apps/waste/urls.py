@@ -6,6 +6,8 @@ from apps.waste.views import (
     WasteReportDetailView,
     WasteReportListCreateView,
     WasteReportStatusView,
+    WasteSubmissionDetailView,
+    WasteSubmissionListCreateView,
 )
 
 app_name = "waste"
@@ -35,5 +37,16 @@ urlpatterns = [
         "waste-reports/<int:pk>/images/<int:image_pk>/content/",
         ReportImageContentView.as_view(),
         name="report-image-content",
+    ),
+    # FAISS recommendation inputs (spec section 5).
+    path(
+        "waste-submissions/",
+        WasteSubmissionListCreateView.as_view(),
+        name="submission-list",
+    ),
+    path(
+        "waste-submissions/<int:pk>/",
+        WasteSubmissionDetailView.as_view(),
+        name="submission-detail",
     ),
 ]

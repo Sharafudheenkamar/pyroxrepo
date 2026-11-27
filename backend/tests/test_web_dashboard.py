@@ -971,10 +971,19 @@ class CollectionDetailTests(WebDashboardTestCase):
         self.assertContains(page, "No status events recorded yet.")
         self.assertContains(page, "Never assigned.")
         self.assertContains(page, "user-entered estimate")
-        # requested -> scheduled / assigned / cancelled (sorted)
+        # requested -> accepted / assigned / cancelled / rejected /
+        # scheduled (sorted). accepted + rejected were added for the
+        # plant request workflow (spec section 7), so the dashboard
+        # offers all five legal targets.
         self.assertEqual(
             [value for value, _ in page.context["allowed_targets"]],
-            ["assigned", "cancelled", "scheduled"],
+            [
+                "accepted",
+                "assigned",
+                "cancelled",
+                "rejected",
+                "scheduled",
+            ],
         )
 
     def test_assign_action_assigns_and_moves_the_request(self):
@@ -1314,11 +1323,16 @@ class PlantsManagementTests(WebDashboardTestCase):
             "name": "Beta plant",
             "latitude": "7.250000",
             "longitude": "3.900000",
-            "address": "12 Gate Road",
+            "address": "Kozhikode, Kerala",
             "contact_email": "plant@pyrox.example",
             "contact_phone": "+234 000",
             "operating_status": "active",
             "daily_capacity_kg": "1500.00",
+            "min_waste_kg": "50.00",
+            "max_contamination_percent": "5.00",
+            "collection_radius_km": "30.0",
+            "accepted_materials": ["hdpe", "pp", "ldpe"],
+            "available_kg": "300.00",
             "receiving_constraints": "Gate hours 8-16",
         }
         payload.update(overrides)
@@ -1332,8 +1346,26 @@ class PlantsManagementTests(WebDashboardTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("web:plants"))
         plant = Plant.objects.get(name="Beta plant")
-        self.assertEqual(plant.address, "12 Gate Road")
+        self.assertEqual(plant.address, "Kozhikode, Kerala")
         self.assertEqual(plant.daily_capacity_kg, Decimal("1500.00"))
+        # Minimum registration details (2026-11-20).
+        self.assertEqual(plant.min_waste_kg, Decimal("50.00"))
+        self.assertEqual(
+            plant.max_contamination_percent, Decimal("5.00")
+        )
+        self.assertEqual(plant.collection_radius_km, Decimal("30.0"))
+        accepted = set(
+            plant.accepted_materials.values_list(
+                "category__slug", flat=True
+            )
+        )
+        self.assertEqual(accepted, {"hdpe", "pp", "ldpe"})
+        snapshot = plant.latest_capacity_snapshot()
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(snapshot.available_kg, Decimal("300.00"))
+        self.assertEqual(snapshot.total_kg, Decimal("1500.00"))
+        self.assertEqual(snapshot.provenance, "user_entered")
+        self.assertEqual(snapshot.recorded_by, self.admin)
         page = self.client.get(reverse("web:plants"))
         self.assertContains(page, "Plant &#x27;Beta plant&#x27; created.")
 
@@ -1507,3 +1539,22 @@ class PlantsManagementTests(WebDashboardTestCase):
             403,
         )
         self.assertEqual(self.plant.accepted_materials.count(), 0)
+
+
+class OptimizationMapTests(WebDashboardTestCase):
+    def test_map_uses_attributed_carto_tiles_and_reports_tile_errors(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("web:optimization"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
+        )
+        self.assertNotContains(response, "basemaps.cartocdn.com")
+        self.assertContains(response, "&copy; OpenStreetMap contributors")
+        self.assertContains(
+            response,
+            "Base map tiles could not be loaded; markers and routes "
+            "remain available.",
+        )

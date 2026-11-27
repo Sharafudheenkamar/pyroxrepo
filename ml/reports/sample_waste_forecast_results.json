@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-11-21T05:21:22Z",
+  "model_version": "tft=1.8.0|seed=42|train_days=185|targets=8",
+  "forecast_origin_date": "2026-08-22",
+  "encoder_window": {
+    "from": "2026-06-24",
+    "to": "2026-08-22",
+    "days": 60
+  },
+  "horizons_days": [
+    7,
+    30,
+    90
+  ],
+  "locations": 20,
+  "rows": 60,
+  "totals_kg": {
+    "7": 13559.56,
+    "30": 57946.6,
+    "90": 173562.57
+  },
+  "provenance": "model_predicted (TFT quantile median, reconciled)",
+  "quantile_band_note": "q10/q90 columns are sums of daily marginal quantiles, not joint bounds",
+  "data_source": "synthetic",
+  "is_synthetic": true,
+  "disclaimer": "model forecast of waste availability; NOT a measurement, NOT verified actual production and never sufficient on its own to award credits"
+}

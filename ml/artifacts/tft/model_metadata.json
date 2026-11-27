@@ -1,0 +1,173 @@
+{
+  "status": "trained",
+  "trained_at": "2026-11-21T05:12:47Z",
+  "training_seconds": 140.5,
+  "model_version": "tft=1.8.0|seed=42|train_days=185|targets=8",
+  "library": "pytorch-forecasting 1.8.0 | torch 2.15.0+cpu | lightning 2.6.6",
+  "targets": [
+    "pet_kg",
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "pvc_kg",
+    "ps_kg",
+    "other_kg",
+    "total_kg"
+  ],
+  "target_units": "kg",
+  "encoder_length": 60,
+  "decoder_length": 90,
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "hyperparameters": {
+    "learning_rate": 0.001,
+    "hidden_size": 16,
+    "attention_head_size": 4,
+    "dropout": 0.1,
+    "hidden_continuous_size": 8,
+    "batch_size": 64,
+    "max_epochs": 60,
+    "gradient_clip_val": 0.1,
+    "early_stopping_patience": 8,
+    "monitor": "val_loss (quantile loss, best checkpoint)"
+  },
+  "epochs_run": 18,
+  "best_val_loss": 42.959339,
+  "train_windows": 720,
+  "validation_samples": 20,
+  "locations": 20,
+  "split": {
+    "seed": 42,
+    "start_date": "2025-11-21",
+    "last_date": "2026-11-20",
+    "days_per_location": 365,
+    "train": {
+      "from": "2025-11-21",
+      "to": "2026-05-24",
+      "days": 185
+    },
+    "validation": {
+      "from": "2026-05-25",
+      "to": "2026-08-22",
+      "days": 90
+    },
+    "test": {
+      "from": "2026-08-23",
+      "to": "2026-11-20",
+      "days": 90
+    },
+    "encoder_days": 60,
+    "forecast_input_window": {
+      "from": "2026-06-24",
+      "to": "2026-08-22",
+      "days": 60
+    },
+    "note": "chronological split; test-period actuals are for evaluation only and never fed as forecast input"
+  },
+  "validation_metrics": {
+    "per_target": {
+      "hdpe_kg": {
+        "mae": 8.437092,
+        "rmse": 10.883372,
+        "mape_percent": 116.386478,
+        "pinball_loss": 5.237608,
+        "coverage_90_percent": 75.666667,
+        "n": 1800
+      },
+      "ldpe_kg": {
+        "mae": 8.644582,
+        "rmse": 11.476037,
+        "mape_percent": 121.455138,
+        "pinball_loss": 5.363312,
+        "coverage_90_percent": 74.166667,
+        "n": 1800
+      },
+      "other_kg": {
+        "mae": 7.340839,
+        "rmse": 9.413949,
+        "mape_percent": 122.678142,
+        "pinball_loss": 4.647144,
+        "coverage_90_percent": 71.611111,
+        "n": 1800
+      },
+      "pet_kg": {
+        "mae": 9.020869,
+        "rmse": 12.03161,
+        "mape_percent": 103.480514,
+        "pinball_loss": 5.546937,
+        "coverage_90_percent": 79.888889,
+        "n": 1800
+      },
+      "pp_kg": {
+        "mae": 8.408555,
+        "rmse": 11.333991,
+        "mape_percent": 122.837126,
+        "pinball_loss": 5.30167,
+        "coverage_90_percent": 78.555556,
+        "n": 1800
+      },
+      "ps_kg": {
+        "mae": 7.422486,
+        "rmse": 10.16443,
+        "mape_percent": 117.541293,
+        "pinball_loss": 4.61257,
+        "coverage_90_percent": 77.777778,
+        "n": 1800
+      },
+      "pvc_kg": {
+        "mae": 5.736352,
+        "rmse": 7.722511,
+        "mape_percent": 125.557309,
+        "pinball_loss": 3.654205,
+        "coverage_90_percent": 69.0,
+        "n": 1800
+      },
+      "total_kg": {
+        "mae": 14.517252,
+        "rmse": 18.717346,
+        "mape_percent": 15.019761,
+        "pinball_loss": 9.234603,
+        "coverage_90_percent": 74.444444,
+        "n": 1800
+      }
+    },
+    "pooled": {
+      "mae": 8.691003,
+      "rmse": 11.860019,
+      "mape_percent": 105.618642,
+      "pinball_loss": 5.449756,
+      "coverage_90_percent": 75.138889,
+      "n": 14400
+    },
+    "total_kg": {
+      "mae": 14.517252,
+      "rmse": 18.717346,
+      "mape_percent": 15.019761,
+      "pinball_loss": 9.234603,
+      "coverage_90_percent": 74.444444,
+      "n": 1800
+    },
+    "scope": "held-out SYNTHETIC chronological split; academic demonstration metrics, NOT real-plant accuracy"
+  },
+  "test_metrics": null,
+  "test_metrics_note": "test span is evaluated once by ml/scripts/evaluate_tft.py; never used for model selection",
+  "metrics_scope": "held-out SYNTHETIC chronological split; academic demonstration metrics, NOT real-plant accuracy",
+  "data_source": "synthetic",
+  "is_synthetic": true,
+  "assumptions": [
+    "dataset is SYNTHETIC (ml/datasets/tft README), seed=42",
+    "chronological split: train -> validation -> test, no shuffling",
+    "encoder 60 days / decoder 90 days; targets are encoder-only inputs (future target values are never read by the network)",
+    "quantile loss (0.1/0.5/0.9); point prediction = median (q50)",
+    "predictions clipped at 0 and polymer categories rescaled to sum to the predicted total (reconciliation)",
+    "estimate is a model forecast of waste availability, not a measurement and not a credit decision"
+  ],
+  "dataset_files": {
+    "timeseries": "D:\\2026 projects\\pyrox\\ml\\datasets\\tft\\sample_waste_timeseries_synthetic.csv",
+    "splits": "D:\\2026 projects\\pyrox\\ml\\datasets\\tft\\splits.json"
+  },
+  "python": "3.13.5"
+}

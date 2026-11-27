@@ -1,0 +1,11 @@
+# PyroX dataset converted from TrashNet++ by
+# ml/scripts/convert_trashnetpp.py -- do not edit by hand.
+# Source: https://github.com/AbdullahAlNoman20/TrashNet (CC BY 4.0)
+# Class map: docs/DATASET_ANNOTATION_GUIDE.md section 6 subset;
+# see docs/DATASET_CARD_TRASHNETPP.md for the full mapping.
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: other_plastic_object
+  1: non_plastic_unknown

@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/location/location_picker_dialog.dart';
 import '../../core/location/location_service.dart';
 import '../../core/media/media_picker.dart';
 import 'report_models.dart';
@@ -82,6 +83,19 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
         _locationError = e.message;
       });
     }
+  }
+
+  Future<void> _chooseLocationOnMap() async {
+    final location = await showLocationPickerDialog(
+      context,
+      locationService: ref.read(locationServiceProvider),
+      initialLocation: _capture,
+    );
+    if (!mounted || location == null) return;
+    setState(() {
+      _capture = location;
+      _locationError = null;
+    });
   }
 
   Future<void> _submit() async {
@@ -489,6 +503,16 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
                       : capture == null
                       ? 'Capture current location'
                       : 'Recapture location',
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const Key('chooseReportLocationOnMap'),
+                onPressed: _locating ? null : _chooseLocationOnMap,
+                icon: const Icon(Icons.map_outlined),
+                label: Text(
+                  capture == null
+                      ? 'Choose location on map'
+                      : 'Change location on map',
                 ),
               ),
             ],

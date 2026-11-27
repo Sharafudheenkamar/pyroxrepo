@@ -1,0 +1,83 @@
+{
+  "trained_at": "2026-11-20T00:51:27.540478+00:00",
+  "status": "completed",
+  "model": "yolo11n.pt",
+  "pretrained": true,
+  "config_file": "ml\\configs\\yolo_baseline.yaml",
+  "config_sha256": "99c09103ca1a0f9740171eaf32ca22416175a096789a87e41560ec9fe0a709dc",
+  "dataset": "ml\\datasets\\trashnetpp_pyrox",
+  "dataset_stats": {
+    "data_yaml": "ml\\datasets\\trashnetpp_pyrox\\data.yaml",
+    "classes": {
+      "0": "other_plastic_object",
+      "1": "non_plastic_unknown"
+    },
+    "splits": {
+      "train": {
+        "images": 1825,
+        "label_files": 1825,
+        "background_images": 9,
+        "missing_label_files": 0,
+        "boxes": 4648
+      },
+      "val": {
+        "images": 515,
+        "label_files": 515,
+        "background_images": 1,
+        "missing_label_files": 0,
+        "boxes": 1260
+      },
+      "test": {
+        "images": 260,
+        "label_files": 260,
+        "background_images": 0,
+        "missing_label_files": 0,
+        "boxes": 677
+      }
+    },
+    "boxes_per_class": {
+      "other_plastic_object": 1760,
+      "non_plastic_unknown": 4825
+    },
+    "total_boxes": 6585
+  },
+  "seed": {
+    "seed": 42,
+    "seeded_modules": [
+      "random",
+      "numpy",
+      "torch"
+    ]
+  },
+  "hyperparameters": {
+    "epochs": 30,
+    "imgsz": 640,
+    "batch": 4,
+    "device": "cpu",
+    "workers": 0
+  },
+  "versions": {
+    "python": "3.13.5",
+    "ultralytics": "8.4.215",
+    "torch": "2.15.0+cpu"
+  },
+  "artifacts": {
+    "best.pt": {
+      "path": "ml\\artifacts\\yolo11n_baseline\\weights\\best.pt",
+      "sha256": "a8fc8c25d856f8648312c1266929580c3ce5c3120cff64e5ff42e57cb6e744df",
+      "bytes": 5503706
+    },
+    "last.pt": {
+      "path": "ml\\artifacts\\yolo11n_baseline\\weights\\last.pt",
+      "sha256": "05b9ccb7b715b5e6228cdcfaacf0ae1b14fb03c6b55836d916b09a194c2eb9b0",
+      "bytes": 5503706
+    }
+  },
+  "results_summary": {
+    "metrics/precision(B)": 0.6611026938597044,
+    "metrics/recall(B)": 0.5556799827311183,
+    "metrics/mAP50(B)": 0.6055101847021211,
+    "metrics/mAP50-95(B)": 0.3429988463673125,
+    "fitness": 0.3429988463673125
+  }
+}

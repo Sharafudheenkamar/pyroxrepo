@@ -168,8 +168,15 @@ class YoloDetector:
             return self._version_cache
         weight = Path(path)
         version = weight.name
-        metadata_path = weight.parent / "run_metadata.json"
-        if metadata_path.is_file():
+        # Ultralytics puts run_metadata.json one level ABOVE the weights/
+        # subdirectory; hand-placed fixtures keep it next to the file.
+        # Same-dir first so existing layouts/tests keep working.
+        for metadata_path in (
+            weight.parent / "run_metadata.json",
+            weight.parent.parent / "run_metadata.json",
+        ):
+            if not metadata_path.is_file():
+                continue
             try:
                 data = json.loads(metadata_path.read_text(encoding="utf-8"))
                 artifacts = data.get("artifacts") or {}
@@ -177,6 +184,7 @@ class YoloDetector:
                 digest = entry.get("sha256") or data.get("config_sha256")
                 if isinstance(digest, str) and digest:
                     version = f"{weight.name}@{digest[:12]}"
+                    break
             except (OSError, ValueError):  # pragma: no cover - defensive
                 pass
         self._version_cache = version

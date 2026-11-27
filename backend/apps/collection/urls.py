@@ -6,6 +6,7 @@ from apps.collection.views import (
     CollectionRequestAssignView,
     CollectionRequestDetailView,
     CollectionRequestListCreateView,
+    CollectionRequestPlantActionView,
     CollectionRequestStatusEventsView,
     CollectionRequestTransitionView,
     RouteDetailView,
@@ -36,6 +37,11 @@ urlpatterns = [
         "collection-requests/<int:pk>/transition/",
         CollectionRequestTransitionView.as_view(),
         name="collection-request-transition",
+    ),
+    path(
+        "collection-requests/<int:pk>/plant-action/",
+        CollectionRequestPlantActionView.as_view(),
+        name="collection-request-plant-action",
     ),
     path(
         "collection-requests/<int:pk>/assign/",

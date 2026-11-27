@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pyrox/app/app.dart';
@@ -153,41 +153,41 @@ void main() {
     int id = 7,
     String status = 'submitted',
   }) => {
-    'id': id,
-    'owner': {
-      'id': 1,
-      'email': 'ada@example.com',
-      'first_name': 'Ada',
-      'last_name': 'Lovelace',
-      'role': 'citizen',
-    },
-    'category': {
-      'id': 1,
-      'name': 'PET',
-      'slug': 'pet',
-      'description': '',
-      'is_supported': true,
-    },
-    'description': 'Plastic bottles by the river',
-    'colour': '',
-    'condition': 'good',
-    'contamination': 'none',
-    'status': status,
-    // DRF DecimalFields serialise as JSON strings, exactly as the
-    // live API returns them (this is what crashed on device once).
-    'weight_value': '500.00',
-    'weight_unit': 'kg',
-    'weight_kg': '0.500',
-    'weight_source': 'user_entered',
-    'location_consent': true,
-    'location_consent_at': '2026-11-13T10:00:00+0000',
-    'latitude': '51.507400',
-    'longitude': '-0.127800',
-    'location_accuracy_m': '12.50',
-    'images': [imageJson(reportId: id)],
-    'created_at': '2026-11-13T10:00:00+0000',
-    'updated_at': '2026-11-13T10:00:00+0000',
-  };
+        'id': id,
+        'owner': {
+          'id': 1,
+          'email': 'ada@example.com',
+          'first_name': 'Ada',
+          'last_name': 'Lovelace',
+          'role': 'citizen',
+        },
+        'category': {
+          'id': 1,
+          'name': 'PET',
+          'slug': 'pet',
+          'description': '',
+          'is_supported': true,
+        },
+        'description': 'Plastic bottles by the river',
+        'colour': '',
+        'condition': 'good',
+        'contamination': 'none',
+        'status': status,
+        // DRF DecimalFields serialise as JSON strings, exactly as the
+        // live API returns them (this is what crashed on device once).
+        'weight_value': '500.00',
+        'weight_unit': 'kg',
+        'weight_kg': '0.500',
+        'weight_source': 'user_entered',
+        'location_consent': true,
+        'location_consent_at': '2026-11-13T10:00:00+0000',
+        'latitude': '51.507400',
+        'longitude': '-0.127800',
+        'location_accuracy_m': '12.50',
+        'images': [imageJson(reportId: id)],
+        'created_at': '2026-11-13T10:00:00+0000',
+        'updated_at': '2026-11-13T10:00:00+0000',
+      };
 
   Map<String, Object?> categoriesJson() => {
     'count': 2,
@@ -308,6 +308,10 @@ void main() {
     await show(tester, find.byType(Switch));
     await tester.tap(find.byType(Switch));
     await pumpFrames(tester);
+    expect(
+      find.byKey(const Key('chooseReportLocationOnMap')),
+      findsOneWidget,
+    );
     await show(tester, find.text('Capture current location'));
     await tester.tap(find.text('Capture current location'));
     await pumpFrames(tester);

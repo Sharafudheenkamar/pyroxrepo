@@ -28,9 +28,20 @@ deterministic: true
 # weights were ever saved; artifacts never created). 30 epochs projects
 # ~1.5-1.6 days. Seed/determinism unchanged; real held-out metrics come
 # from ml/scripts/eval_yolo.py on the test split after training.
+# 2026-11-19: batch 16 -> 8 after a MEASURED crash -- epoch 1 died with
+# "DefaultCPUAllocator: not enough memory" (32 MB alloc failed; only
+# ~620 MB RAM free of 8 GB with other dev processes running). Smaller
+# batch cuts activation memory ~2x; iterations/epoch double to 230 so
+# per-epoch wall time rises proportionally.
+# 2026-11-19 (later): batch 8 -> 4 after a SECOND MEASURED crash --
+# epoch 1 died at iteration 7/229 in the backward pass ("not enough
+# memory", 17 MB alloc failed). This 8 GB machine runs Chrome/Copilot/
+# VS Code alongside training (Memory Compression ~1.8 GB), so headroom
+# is minimal. Batch 4 halves activation memory again; iterations/epoch
+# double again to 458.
 epochs: 30
 imgsz: 640
-batch: 16
+batch: 4
 
 # Execution: "cpu" works everywhere; use "cuda" or "0" when a GPU is
 # available. workers: 0 avoids dataloader issues on Windows.

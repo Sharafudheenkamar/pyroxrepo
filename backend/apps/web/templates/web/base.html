@@ -27,7 +27,15 @@
     <a href="{% url 'web:routes' %}"
        class="{% if request.resolver_match.url_name == 'routes' or request.resolver_match.url_name == 'route-detail' %}active{% endif %}">Routes</a>
     <a href="{% url 'web:plants' %}"
-       class="{% if request.resolver_match.url_name == 'plants' or request.resolver_match.url_name == 'plant-edit' or request.resolver_match.url_name == 'plant-capacity' or request.resolver_match.url_name == 'plant-materials' %}active{% endif %}">Plants</a>
+       class="{% if request.resolver_match.url_name == 'plants' or request.resolver_match.url_name == 'plant-edit' or request.resolver_match.url_name == 'plant-capacity' or request.resolver_match.url_name == 'plant-materials' or request.resolver_match.url_name == 'plant-requests' %}active{% endif %}">Plants</a>
+    <a href="{% url 'web:faiss-demo' %}"
+       class="{% if request.resolver_match.url_name == 'faiss-demo' %}active{% endif %}">FAISS demo</a>
+    <a href="{% url 'web:optimization' %}"
+       class="{% if request.resolver_match.url_name == 'optimization' %}active{% endif %}">Optimization</a>
+    <a href="{% url 'web:fuel' %}"
+       class="{% if request.resolver_match.url_name == 'fuel' %}active{% endif %}">Fuel yield</a>
+    <a href="{% url 'web:forecast' %}"
+       class="{% if request.resolver_match.url_name == 'forecast' %}active{% endif %}">Forecast &amp; carbon</a>
     <a href="{% url 'web:review' %}"
        class="{% if request.resolver_match.url_name == 'review' %}active{% endif %}">Review queue</a>
     {% if user.is_administrator %}

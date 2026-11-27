@@ -15,7 +15,11 @@ docs/DATABASE_API_PLAN.md):
   relative storage key (never exposed by the API), the Pillow-detected
   MIME type, byte size, pixel dimensions and SHA-256 checksum.
 """
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -87,6 +91,21 @@ class ContaminationLevel(models.TextChoices):
     LOW = "low", "Low"
     MEDIUM = "medium", "Medium"
     HIGH = "high", "High"
+
+
+#: The eight plastic types of the FAISS composition schema (spec
+#: section 5). Order defines the material dimensions 0..7 of every
+#: plant and waste feature vector (ai/faiss_adapter.py).
+PLASTIC_SLUGS: tuple[str, ...] = (
+    "hdpe",
+    "pp",
+    "ldpe",
+    "lldpe",
+    "pet",
+    "ps",
+    "pvc",
+    "other",
+)
 
 
 class WasteReport(models.Model):
@@ -248,3 +267,181 @@ class BinRecommendationRule(models.Model):
     def __str__(self) -> str:
         region = self.region or "global"
         return f"{self.category.slug} ({region}) v{self.version}"
+
+
+class SubmissionPrefillSource(models.TextChoices):
+    """Where the initial composition came from (provenance)."""
+
+    YOLO = "yolo", "YOLO detection prefill"
+    MANUAL = "manual", "Manual entry"
+    NONE = "none", "Not pre-filled"
+
+
+class WasteSubmission(models.Model):
+    """A quantified plastic-waste submission for FAISS recommendation
+    (spec sections 5 and 10, added 2026-11-20).
+
+    One row = one composition (eight plastic masses in kg), a
+    contamination percentage, a collection location and an optional
+    image. ``total_kg`` is recomputed from the composition on every
+    save -- it is never entered or invented separately.
+
+    Honest prefill: ``yolo_prefill`` stores what the detector actually
+    reported (categories + model version) when it was used, and
+    ``prefill_source`` records whether the composition started from
+    that prefill or from manual entry. The user may correct any value;
+    stored numbers are user-entered quantities, NOT YOLO weight
+    estimates (image detection does not measure mass).
+    """
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="waste_submissions",
+    )
+    code = models.CharField(
+        max_length=16,
+        unique=True,
+        blank=True,
+        default="",
+        help_text="Optional display code (e.g. W001 for sample data).",
+    )
+
+    # --- composition (kg per plastic type, spec section 5) -----------
+    hdpe_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    pp_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    ldpe_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    lldpe_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    pet_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    ps_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    pvc_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    other_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    total_kg = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        help_text="Sum of the composition (recomputed on save).",
+    )
+
+    contamination_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+        validators=[
+            MinValueValidator(Decimal("0.00")),
+            MaxValueValidator(Decimal("100.00")),
+        ],
+        help_text="Contamination by weight, percent (user-entered).",
+    )
+
+    # --- location ----------------------------------------------------
+    location_text = models.CharField(
+        max_length=255,
+        help_text="Free-text collection location (e.g. Kozhikode).",
+    )
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
+
+    description = models.CharField(max_length=2000, blank=True, default="")
+    image = models.ImageField(
+        upload_to="waste_submissions/",
+        null=True,
+        blank=True,
+        help_text="Optional waste photo (user-provided).",
+    )
+    collection_required = models.BooleanField(
+        default=True,
+        help_text="Whether pickup from the location is required.",
+    )
+
+    # --- provenance of the prefill -----------------------------------
+    prefill_source = models.CharField(
+        max_length=16,
+        choices=SubmissionPrefillSource.choices,
+        default=SubmissionPrefillSource.NONE,
+    )
+    yolo_prefill = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "What YOLO actually reported when used (raw categories, "
+            "confidences, model_version); empty when not used."
+        ),
+    )
+
+    is_demo = models.BooleanField(
+        default=False,
+        help_text="Fictional sample record for academic demonstration.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    #: Column name for each plastic slug (composition accessors).
+    COMPOSITION_FIELDS: dict[str, str] = {
+        slug: f"{slug}_kg" for slug in PLASTIC_SLUGS
+    }
+
+    class Meta:
+        ordering = ["code", "-created_at"]
+        indexes = [models.Index(fields=["-created_at"])]
+
+    def __str__(self) -> str:
+        label = self.code or f"#{self.pk}"
+        return f"Submission {label} ({self.total_kg} kg)"
+
+    def composition(self) -> dict[str, Decimal]:
+        """Composition as ``{slug: kg}`` in PLASTIC_SLUGS order."""
+        return {
+            slug: getattr(self, self.COMPOSITION_FIELDS[slug])
+            for slug in PLASTIC_SLUGS
+        }
+
+    def present_plastics(self) -> set[str]:
+        """Slugs with a quantity above zero."""
+        return {
+            slug
+            for slug, value in self.composition().items()
+            if value and value > 0
+        }
+
+    def clean(self) -> None:
+        super().clean()
+        if not self.present_plastics():
+            raise ValidationError(
+                {
+                    "composition": ValidationError(
+                        "At least one plastic type must have a quantity "
+                        "above zero.",
+                        code="empty_composition",
+                    )
+                }
+            )
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValidationError(
+                {
+                    "coordinates": ValidationError(
+                        "latitude and longitude must be given together.",
+                        code="incomplete_coordinates",
+                    )
+                }
+            )
+
+    def save(self, *args, **kwargs) -> None:
+        self.total_kg = sum(
+            (getattr(self, field) or Decimal("0"))
+            for field in self.COMPOSITION_FIELDS.values()
+        )
+        self.full_clean()
+        super().save(*args, **kwargs)

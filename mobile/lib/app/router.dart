@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/auth/auth_controller.dart';
+import '../features/auth/change_password_screen.dart';
+import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/login_screen.dart';
+import '../features/auth/profile_screen.dart';
 import '../features/auth/register_screen.dart';
 import '../features/auth/splash_screen.dart';
 import '../features/collection/collection_list_screen.dart';
@@ -34,7 +37,10 @@ String? appRedirect({
   required String role,
   required String location,
 }) {
-  final isAuthScreen = location == '/login' || location == '/register';
+  // Public screens reachable without a session (sign-in, sign-up and
+  // the password-reset request opened from the login screen).
+  const publicScreens = {'/login', '/register', '/forgot-password'};
+  final isAuthScreen = publicScreens.contains(location);
 
   // Still restoring the session -> only splash is allowed.
   if (!initialized) {
@@ -89,7 +95,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
       ),
+      // Password-reset request (Phase D): public, opened from login.
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+      // Account management (Phase C): profile edit + password change.
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(
+        path: '/change-password',
+        builder: (context, state) => const ChangePasswordScreen(),
+      ),
       // Statistics dashboard (Phase 7): live database aggregates only.
       GoRoute(
         path: '/dashboard',

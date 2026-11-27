@@ -1,0 +1,128 @@
+{
+  "evaluated_at": "2026-11-21T05:15:40Z",
+  "model_version": "tft=1.8.0|seed=42|train_days=185|targets=8",
+  "library": "pytorch-forecasting 1.8.0 | torch 2.15.0+cpu | lightning 2.6.6",
+  "artifacts_dir": "D:\\2026 projects\\pyrox\\ml\\artifacts\\tft",
+  "test_span": {
+    "from": "2026-08-23",
+    "to": "2026-11-20",
+    "days": 90
+  },
+  "split": {
+    "seed": 42,
+    "start_date": "2025-11-21",
+    "last_date": "2026-11-20",
+    "days_per_location": 365,
+    "train": {
+      "from": "2025-11-21",
+      "to": "2026-05-24",
+      "days": 185
+    },
+    "validation": {
+      "from": "2026-05-25",
+      "to": "2026-08-22",
+      "days": 90
+    },
+    "test": {
+      "from": "2026-08-23",
+      "to": "2026-11-20",
+      "days": 90
+    },
+    "encoder_days": 60,
+    "forecast_input_window": {
+      "from": "2026-06-24",
+      "to": "2026-08-22",
+      "days": 60
+    },
+    "note": "chronological split; test-period actuals are for evaluation only and never fed as forecast input"
+  },
+  "metrics": {
+    "per_target": {
+      "hdpe_kg": {
+        "mae": 9.732447,
+        "rmse": 13.507879,
+        "mape_percent": 83.843914,
+        "pinball_loss": 6.48121,
+        "coverage_90_percent": 65.277778,
+        "n": 1800
+      },
+      "ldpe_kg": {
+        "mae": 10.444685,
+        "rmse": 15.15254,
+        "mape_percent": 81.93367,
+        "pinball_loss": 7.276754,
+        "coverage_90_percent": 64.666667,
+        "n": 1800
+      },
+      "other_kg": {
+        "mae": 9.203679,
+        "rmse": 13.441646,
+        "mape_percent": 87.280845,
+        "pinball_loss": 6.286938,
+        "coverage_90_percent": 60.777778,
+        "n": 1800
+      },
+      "pet_kg": {
+        "mae": 11.082938,
+        "rmse": 16.261116,
+        "mape_percent": 102.105554,
+        "pinball_loss": 7.291965,
+        "coverage_90_percent": 66.666667,
+        "n": 1800
+      },
+      "pp_kg": {
+        "mae": 10.364433,
+        "rmse": 15.111453,
+        "mape_percent": 98.595833,
+        "pinball_loss": 6.815787,
+        "coverage_90_percent": 66.055556,
+        "n": 1800
+      },
+      "ps_kg": {
+        "mae": 8.485746,
+        "rmse": 13.000601,
+        "mape_percent": 91.445236,
+        "pinball_loss": 5.612405,
+        "coverage_90_percent": 71.5,
+        "n": 1800
+      },
+      "pvc_kg": {
+        "mae": 6.898443,
+        "rmse": 10.223431,
+        "mape_percent": 90.793127,
+        "pinball_loss": 4.675514,
+        "coverage_90_percent": 65.833333,
+        "n": 1800
+      },
+      "total_kg": {
+        "mae": 32.751945,
+        "rmse": 41.967133,
+        "mape_percent": 23.282406,
+        "pinball_loss": 24.323777,
+        "coverage_90_percent": 35.555556,
+        "n": 1800
+      }
+    },
+    "pooled": {
+      "mae": 12.37054,
+      "rmse": 19.749349,
+      "mape_percent": 82.410073,
+      "pinball_loss": 8.595544,
+      "coverage_90_percent": 62.041667,
+      "n": 14400
+    },
+    "total_kg": {
+      "mae": 32.751945,
+      "rmse": 41.967133,
+      "mape_percent": 23.282406,
+      "pinball_loss": 24.323777,
+      "coverage_90_percent": 35.555556,
+      "n": 1800
+    },
+    "scope": "held-out SYNTHETIC chronological split; academic demonstration metrics, NOT real-plant accuracy"
+  },
+  "test_samples": 20,
+  "data_source": "synthetic",
+  "is_synthetic": true,
+  "note": "test span evaluated once, after training completed; no hyper-parameter was selected on this span"
+}

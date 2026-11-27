@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/location/location_picker_dialog.dart';
 import '../../core/location/location_service.dart';
 import 'collection_controller.dart';
 import 'collection_repository.dart';
@@ -61,6 +62,19 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
         _locationError = e.message;
       });
     }
+  }
+
+  Future<void> _chooseLocationOnMap() async {
+    final location = await showLocationPickerDialog(
+      context,
+      locationService: ref.read(locationServiceProvider),
+      initialLocation: _capture,
+    );
+    if (!mounted || location == null) return;
+    setState(() {
+      _capture = location;
+      _locationError = null;
+    });
   }
 
   Future<void> _submit() async {
@@ -273,22 +287,37 @@ class _RequestFormScreenState extends ConsumerState<RequestFormScreen> {
               }),
             ),
             if (_locationConsent)
-              OutlinedButton.icon(
-                onPressed: _locating ? null : _captureLocation,
-                icon: _locating
-                    ? const SizedBox(
-                        height: 16,
-                        width: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.my_location),
-                label: Text(
-                  _locating
-                      ? 'Locating…'
-                      : capture == null
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _locating ? null : _captureLocation,
+                    icon: _locating
+                        ? const SizedBox(
+                            height: 16,
+                            width: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                    label: Text(
+                      _locating
+                          ? 'Locating…'
+                          : capture == null
                           ? 'Capture current location'
                           : 'Recapture location',
-                ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('chooseCollectionLocationOnMap'),
+                    onPressed: _locating ? null : _chooseLocationOnMap,
+                    icon: const Icon(Icons.map_outlined),
+                    label: Text(
+                      capture == null
+                          ? 'Choose location on map'
+                          : 'Change location on map',
+                    ),
+                  ),
+                ],
               ),
             if (capture != null) ...[
               const SizedBox(height: 8),

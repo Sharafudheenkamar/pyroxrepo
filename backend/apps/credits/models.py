@@ -284,10 +284,156 @@ class EcoCreditTransaction(models.Model):
             )
 
 
+class EcoCreditEstimateState(models.TextChoices):
+    ESTIMATED = "estimated", "Estimated (not issuable)"
+    VERIFIED = "verified", "Verified (awaiting issue)"
+    ISSUED = "issued", "Issued to the ledger"
+
+
+class EcoCreditEstimate(models.Model):
+    """Pre-ledger credit estimate with exactly three states.
+
+    State machine (backend-enforced, MASTER_PROMPT honesty rules):
+
+    * ``estimated``  -- quantity provenance is ``model_predicted`` (or
+      otherwise unverified): ``credits`` is an ESTIMATE only and the
+      row can NEVER be issued to the ledger;
+    * ``verified``   -- quantity comes from a VERIFIED actual-production
+      record (``measured``/``user_entered`` + verification): an
+      administrator may issue it;
+    * ``issued``     -- posted exactly once to the immutable ledger via
+      ``post_transaction`` with idempotency key ``estimate-{pk}``
+      (retries return the original transaction, never double-credit).
+
+    ``breakdown`` (``breakdown_v2``) records every input: formula id,
+    factor + rule version, quantity + its provenance, and the state
+    transitions. The ledger formula itself stays ``factor_x_quantity_v1``.
+    """
+
+    state = models.CharField(
+        max_length=16,
+        choices=EcoCreditEstimateState.choices,
+        default=EcoCreditEstimateState.ESTIMATED,
+    )
+    subject_type = models.CharField(
+        max_length=32,
+        help_text="What the quantity came from, e.g. "
+        "fuel_prediction | actual_production | waste_forecast.",
+    )
+    subject_id = models.PositiveIntegerField(
+        help_text="Primary key of the subject record."
+    )
+    quantity_kg = models.DecimalField(
+        max_digits=14,
+        decimal_places=3,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    quantity_provenance = models.CharField(
+        max_length=24,
+        help_text="model_predicted | measured | user_entered -- "
+        "determines whether the estimate may ever be issued.",
+    )
+    rule = models.ForeignKey(
+        EcoCreditRule,
+        on_delete=models.PROTECT,
+        related_name="estimates",
+        help_text="Approved rule version whose factor was used.",
+    )
+    factor = models.DecimalField(
+        max_digits=14,
+        decimal_places=6,
+        help_text="Snapshot of the rule factor at estimation time.",
+    )
+    formula = models.CharField(
+        max_length=40, default=FORMULA_ID,
+        help_text="Ledger formula id (factor_x_quantity_v1).",
+    )
+    credits = models.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="factor * quantity -- an ESTIMATE until issued.",
+    )
+    breakdown = models.JSONField(
+        blank=True,
+        default=dict,
+        help_text="breakdown_v2: formula text, factor, quantity "
+        "provenance and state history.",
+    )
+    idempotency_key = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Ledger idempotency key set on issue (estimate-{pk}).",
+    )
+    transaction = models.ForeignKey(
+        EcoCreditTransaction,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="issued_credit_estimates",
+    )
+    issued_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="credit_estimates",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["state", "-created_at"]),
+        ]
+
+    def clean(self) -> None:
+        if self.quantity_kg < 0:
+            raise ValidationError(
+                {
+                    "quantity_kg": ValidationError(
+                        "quantity must be >= 0.", code="invalid"
+                    )
+                }
+            )
+        if (
+            self.state == EcoCreditEstimateState.ISSUED
+            and not self.idempotency_key
+        ):
+            raise ValidationError(
+                {
+                    "state": ValidationError(
+                        "an issued estimate must carry its ledger "
+                        "idempotency key.",
+                        code="missing_idempotency_key",
+                    )
+                }
+            )
+
+    def save(self, *args, **kwargs) -> None:
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self) -> str:  # pragma: no cover - admin convenience
+        return f"{self.subject_type}#{self.subject_id} {self.credits} ({self.state})"
+
+
 # Re-export for convenience in services/views.
 __all__ = [
     "CreditProvenance",
     "EcoCreditAccount",
+    "EcoCreditEstimate",
+    "EcoCreditEstimateState",
     "EcoCreditRule",
     "EcoCreditTransaction",
     "FORMULA_ID",

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pyrox/app/app.dart';
@@ -168,15 +168,15 @@ void main() {
       'violations': feasible
           ? <Map<String, Object?>>[]
           : <Map<String, Object?>>[
-            {
-              'type': 'capacity',
-              'request_id': null,
-              'detail':
-                  'Estimated payload 25.0 kg exceeds vehicle PYR-01 '
-                  'capacity 10.00 kg (user-entered estimates, '
-                  '2/2 stops estimated).',
-            },
-          ],
+              {
+                'type': 'capacity',
+                'request_id': null,
+                'detail':
+                    'Estimated payload 25.0 kg exceeds vehicle PYR-01 '
+                    'capacity 10.00 kg (user-entered estimates, '
+                    '2/2 stops estimated).',
+              },
+            ],
       'assumptions': {
         'solver': 'nearest-neighbour-haversine-v1',
         'label':
@@ -373,6 +373,10 @@ void main() {
     await show(tester, find.byType(Switch));
     await tester.tap(find.byType(Switch));
     await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      find.byKey(const Key('chooseCollectionLocationOnMap')),
+      findsOneWidget,
+    );
     await show(tester, find.text('Capture current location'));
     await tester.tap(find.text('Capture current location'));
     await pumpFrames(tester);

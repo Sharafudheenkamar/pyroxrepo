@@ -1,0 +1,17 @@
+{
+  "evaluated_at": "2026-11-20T13:08:46Z",
+  "model_version": "xgb=3.4.1|seed=42|rows=1000",
+  "test_csv": "D:\\2026 projects\\pyrox\\ml\\datasets\\xgboost\\sample_pyrolysis_test_synthetic.csv",
+  "test_rows": 200,
+  "test_batches": 100,
+  "target": "actual_oil_yield_kg",
+  "metrics": {
+    "mae": 6.758214,
+    "rmse": 33.959954,
+    "r2": 0.738016,
+    "n": 200
+  },
+  "metrics_scope": "held-out SYNTHETIC test batches; synthetic-data demonstration metrics, NOT real-plant accuracy",
+  "data_source": "synthetic",
+  "is_synthetic": true
+}

@@ -344,6 +344,27 @@ def parse_coordinate(raw: Any, *, kind: str) -> Decimal | None:
     return value
 
 
+def verify_production_record(record, *, verifier):
+    """Administrator verification of an ACTUAL production record.
+
+    Idempotent: an already-verified record is returned unchanged (no
+    double stamps). Verification is what allows the row to feed
+    verified carbon savings and issuable credit estimates -- recording
+    alone never verifies (Phase 10 honesty rule).
+    """
+    from django.utils import timezone
+
+    if record.verified:
+        return record
+    record.verified = True
+    record.verified_by = verifier
+    record.verified_at = timezone.now()
+    record.save(
+        update_fields=["verified", "verified_by", "verified_at", "updated_at"]
+    )
+    return record
+
+
 __all__ = [
     "FAISS_ASSESSMENT",
     "FILTER_STAGES",
@@ -352,4 +373,5 @@ __all__ = [
     "parse_coordinate",
     "parse_weight",
     "recommend_plants",
+    "verify_production_record",
 ]

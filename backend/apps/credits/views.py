@@ -19,22 +19,28 @@ from rest_framework.views import APIView
 
 from .models import (
     CreditProvenance,
+    EcoCreditEstimate,
     EcoCreditRule,
     EcoCreditTransaction,
     TransactionType,
 )
 from .serializers import (
+    CreditEstimateCreateSerializer,
     EcoCreditAccountSerializer,
+    EcoCreditEstimateSerializer,
     EcoCreditRuleCreateSerializer,
     EcoCreditRuleSerializer,
     EcoCreditTransactionSerializer,
+    IssueEstimateSerializer,
     ManualTransactionSerializer,
     RuleTransactionSerializer,
 )
 from .services import (
     approve_rule,
     compute_rule_amount,
+    create_credit_estimate,
     get_account,
+    issue_credit_estimate,
     next_version,
     post_transaction,
 )
@@ -193,5 +199,94 @@ class CreditTransactionCreateView(APIView):
             raise _api_error(exc) from exc
         return Response(
             EcoCreditTransactionSerializer(row).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+# ==========================================================================
+# Phase 10: pre-ledger credit estimates (estimated -> verified -> issued)
+# ==========================================================================
+class CreditEstimateListCreateView(generics.ListCreateAPIView):
+    """GET estimates (own for citizens, all for admin/plant_manager) /
+    POST create one (any authenticated).
+
+    Creating an ESTIMATE never touches the ledger: the amount is
+    computed server-side from the approved rule
+    (``factor_x_quantity_v1``) and the state is decided from the
+    quantity's provenance -- model-predicted quantities stay
+    ``estimated`` and can never be issued.
+    """
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return CreditEstimateCreateSerializer
+        return EcoCreditEstimateSerializer
+
+    def get_queryset(self):
+        qs = EcoCreditEstimate.objects.select_related(
+            "rule", "created_by", "transaction"
+        )
+        privileged = (
+            self.request.user.is_administrator
+            or self.request.user.is_plant_manager
+        )
+        if not privileged:
+            qs = qs.filter(created_by=self.request.user)
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            estimate = create_credit_estimate(
+                subject_type=data["subject_type"],
+                subject_id=data["subject_id"],
+                quantity_kg=data["quantity_kg"],
+                quantity_provenance=data["quantity_provenance"],
+                rule_id=data["rule_id"],
+                user=request.user,
+            )
+        except DjangoValidationError as exc:
+            raise _api_error(exc) from exc
+        return Response(
+            EcoCreditEstimateSerializer(estimate).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CreditEstimateIssueView(APIView):
+    """POST /api/v1/credits/estimates/{id}/issue/ -- ADMIN only.
+
+    Issues a VERIFIED estimate to the immutable ledger exactly once
+    (idempotency key ``estimate-{pk}``); ``estimated`` estimates are
+    refused (400 ``estimate_not_verifiable``) -- predictions alone
+    never award credits.
+    """
+
+    def post(self, request, pk: int):
+        _admin_or_403(request.user)
+        estimate = get_object_or_404(EcoCreditEstimate, pk=pk)
+        serializer = IssueEstimateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            estimate, created = issue_credit_estimate(
+                estimate,
+                admin=request.user,
+                target_user_id=serializer.validated_data.get("user_id"),
+            )
+        except DjangoValidationError as exc:
+            raise _api_error(exc) from exc
+        return Response(
+            {
+                "estimate": EcoCreditEstimateSerializer(estimate).data,
+                "created": created,
+                "transaction_id": estimate.transaction_id,
+                "note": (
+                    "posted to the ledger"
+                    if created else
+                    "already issued; original transaction returned"
+                ),
+            },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )

@@ -1,0 +1,556 @@
+{% extends "web/base.html" %}
+
+{% block title %}Collection optimization &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>AI-Based Waste Collection Optimization</h1>
+  <p class="muted">Four real stages over live database rows: <strong>DBSCAN</strong>
+     geographic clustering &rarr; <strong>graph</strong> build &rarr;
+     <strong>GNN</strong> edge-cost estimation (PyTorch Geometric) &rarr;
+     <strong>DRL</strong> route optimization (Gymnasium + Stable-Baselines3)
+     measured against a nearest-neighbour baseline. Every number below is
+     produced by a run stored in this database &mdash; nothing is
+     pre-filled or simulated for display.</p>
+</div>
+
+{# ---- data source filter (sample vs real never mixed silently) ------- #}
+<section class="card">
+  <h2>Data source</h2>
+  <form method="get" class="inline-form">
+    <div class="field">
+      <label for="source">Requests to optimize</label>
+      <select id="source" name="source" onchange="this.form.submit()">
+        {% for key, label in source_labels.items %}
+        <option value="{{ key }}" {% if source == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <p class="muted">{{ location_count }} location(s) with coordinates
+       ({{ sample_count }} sample/demo, {{ real_count }} real);
+       excluded without location: {{ excluded_no_location }}.
+       Sample locations are fictional academic-demo records &mdash; they are
+       never merged with real requests unless "All requests" is chosen.</p>
+  </form>
+</section>
+
+{# ===================== Stage 1: DBSCAN ============================== #}
+<section class="card">
+  <h2>Stage 1 &mdash; DBSCAN clustering (haversine)</h2>
+  <p class="muted">sklearn <code>DBSCAN(metric="haversine")</code> over radians of
+     great-circle distance. <code>eps</code> is the neighbourhood radius in km,
+     <code>min_samples</code> the core-point threshold. Label <code>-1</code>
+     is noise and stays unbatched. Parameters are stored with every run.</p>
+
+  <form method="post" class="inline-form stage-form" data-stage="dbscan">
+    {% csrf_token %}
+    <input type="hidden" name="source" value="{{ source }}">
+    <div class="field">
+      <label for="eps_km">eps (km)</label>
+      <input type="number" id="eps_km" name="eps_km" step="0.1" min="0.001"
+             max="100" value="3.0">
+    </div>
+    <div class="field">
+      <label for="min_samples">min_samples</label>
+      <input type="number" id="min_samples" name="min_samples" step="1"
+             min="2" max="100" value="2">
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="dbscan">Run DBSCAN</button>
+    </div>
+  </form>
+
+  {% if dbscan_latest %}
+  <table class="table">
+    <thead>
+      <tr><th>Run</th><th class="num">eps</th><th class="num">min_samples</th>
+          <th class="num">Clusters</th><th class="num">Noise</th>
+          <th class="num">Eligible</th><th>Source</th><th>Created</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>#{{ dbscan_latest.run_id }}</td>
+        <td class="num">{{ dbscan_latest.eps_km }} km</td>
+        <td class="num">{{ dbscan_latest.min_samples }}</td>
+        <td class="num">{{ dbscan_latest.cluster_count }}</td>
+        <td class="num">{{ dbscan_latest.noise_count }}</td>
+        <td class="num">{{ dbscan_latest.eligible_count }}</td>
+        <td>{{ dbscan_latest.source }}</td>
+        <td class="mono">{{ dbscan_latest.created_at }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="grid">
+    {% for cluster in dbscan_latest.clusters %}
+    <div class="card">
+      <h2>Cluster {{ cluster.label }}</h2>
+      <p>{{ cluster.request_count }} request(s),
+         {{ cluster.total_quantity_kg }} kg total.</p>
+      <p class="muted">{% for m in cluster.members %}{{ m.code }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+    </div>
+    {% endfor %}
+    <div class="card">
+      <h2>Noise (label -1)</h2>
+      <p>{{ dbscan_latest.noise_count }} location(s) not near enough to any
+         core point &mdash; honestly left unbatched.</p>
+      <p class="muted">{% for m in dbscan_latest.noise %}{{ m.code }}{% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %}</p>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No DBSCAN run yet for this source &mdash; press
+     <strong>Run DBSCAN</strong> to produce clusters.</p>
+  {% endif %}
+</section>
+
+{# ===================== Stage 2: graph ============================== #}
+<section class="card">
+  <h2>Stage 2 &mdash; Distance-threshold graph</h2>
+  <p class="muted">An undirected edge connects two locations when their
+     haversine distance is within the threshold; the edge is expanded to
+     both directions for GNN message passing. Edges are great-circle only
+     &mdash; road networks are not available in this project and are never
+     invented.</p>
+
+  <form method="post" class="inline-form stage-form" data-stage="graph">
+    {% csrf_token %}
+    <input type="hidden" name="source" value="{{ source }}">
+    <div class="field">
+      <label for="threshold_km">Threshold (km)</label>
+      <input type="number" id="threshold_km" name="threshold_km" step="0.1"
+             min="0.01" max="500" value="3.0">
+    </div>
+    <div class="field">
+      <label for="cluster_label">Cluster</label>
+      <select id="cluster_label" name="cluster_label">
+        <option value="">All locations in scope</option>
+        {% for choice in cluster_choices %}
+        <option value="{{ choice.label }}">
+          Cluster {{ choice.label }} ({{ choice.request_count }} req,
+          {{ choice.total_quantity_kg }} kg)
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="graph">Build Graph</button>
+    </div>
+  </form>
+
+  {% if graph_latest %}
+  <table class="table">
+    <thead>
+      <tr><th>Run</th><th class="num">Nodes</th><th class="num">Edges</th>
+          <th class="num">Threshold</th><th class="num">Isolated</th>
+          <th class="num">Mean edge</th><th>Cluster</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>#{{ graph_latest.graph_run_id }}</td>
+        <td class="num">{{ graph_latest.stats.node_count }}</td>
+        <td class="num">{{ graph_latest.stats.edge_count }}</td>
+        <td class="num">{{ graph_latest.threshold_km }} km</td>
+        <td class="num">{{ graph_latest.stats.isolated_nodes|length }}</td>
+        <td class="num">{% if graph_latest.stats.mean_edge_km %}{{ graph_latest.stats.mean_edge_km }} km{% else %}&mdash;{% endif %}</td>
+        <td>{% if graph_latest.cluster_label is not None %}{{ graph_latest.cluster_label }}{% else %}all{% endif %}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="muted">Node features ({{ graph_latest.node_feature_names|length }}):
+     {% for f in graph_latest.node_feature_names %}{{ f }}{% if not forloop.last %}, {% endif %}{% endfor %}<br>
+     Edge features: {% for f in graph_latest.edge_feature_names %}{{ f }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+  {% else %}
+  <p class="muted">No graph built yet &mdash; press <strong>Build Graph</strong>.</p>
+  {% endif %}
+</section>
+
+{# ===================== Stage 3: GNN ================================= #}
+<section class="card">
+  <h2>Stage 3 &mdash; GNN edge-cost model (PyTorch Geometric)</h2>
+  <p class="muted">A real GCN (<code>GCNConv 9&rarr;32 &rarr; 32&rarr;32</code>
+     + MLP edge decoder) trained with backprop on the graph from Stage 2.
+     Training labels are <strong>simulated travel costs</strong> generated by a
+     documented seeded function of haversine distance &mdash; they are labelled
+     <code>simulated</code> everywhere and are never presented as measured road
+     data. Loss/MAE below are the values recorded during the actual run.</p>
+
+  <form method="post" class="inline-form stage-form" data-stage="gnn_train">
+    {% csrf_token %}
+    <input type="hidden" name="source" value="{{ source }}">
+    <div class="field">
+      <label for="epochs">Epochs</label>
+      <input type="number" id="epochs" name="epochs" step="1" min="1"
+             max="5000" value="300">
+    </div>
+    <div class="field">
+      <label for="seed">Seed</label>
+      <input type="number" id="seed" name="seed" step="1" value="42">
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="gnn_train">Train GNN</button>
+      <button class="btn" type="submit" name="action"
+              value="gnn_predict">Run GNN Prediction</button>
+    </div>
+  </form>
+
+  {% if gnn_latest %}
+  <table class="table">
+    <thead>
+      <tr><th>Method</th><th>Labels</th><th class="num">Epochs</th>
+          <th class="num">Train / val</th><th class="num">Train loss</th>
+          <th class="num">Val loss</th><th class="num">Val MAE</th>
+          <th>Artifact</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{{ gnn_latest.method }}</td>
+        <td><span class="tag tag-warn">{{ gnn_latest.label_source }}</span></td>
+        <td class="num">{{ gnn_latest.epochs }}</td>
+        <td class="num">{{ gnn_latest.train_examples }} / {{ gnn_latest.val_examples }}</td>
+        <td class="num">{{ gnn_latest.train_loss }}</td>
+        <td class="num">{{ gnn_latest.val_loss }}</td>
+        <td class="num">{{ gnn_latest.val_mae }} min</td>
+        <td class="mono">{{ gnn_latest.artifact_name }}</td>
+      </tr>
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No GNN training run yet &mdash; press
+     <strong>Train GNN</strong> (a graph must exist first).</p>
+  {% endif %}
+
+  {% if gnn_predictions %}
+  <h3>Edge predictions ({{ gnn_predicted_count }} predicted,
+      {{ gnn_not_connected_count }} not connected)</h3>
+  <table class="table">
+    <thead>
+      <tr><th>From</th><th>To</th><th class="num">Distance</th>
+          <th class="num">Straight-line est.</th>
+          <th class="num">GNN predicted</th><th>Kind</th></tr>
+    </thead>
+    <tbody>
+      {% for row in gnn_predictions.predictions %}
+      <tr>
+        <td>{{ row.source_label }}</td>
+        <td>{{ row.target_label }}</td>
+        <td class="num">{{ row.distance_km }} km</td>
+        <td class="num">{{ row.estimated_travel_time_min }} min</td>
+        <td class="num">{{ row.predicted_cost_min }} min</td>
+        <td><span class="tag tag-warn">{{ row.prediction_kind }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">{{ gnn_predictions.disclaimer }}</p>
+  {% elif gnn_predictions_error %}
+  <p class="muted">{{ gnn_predictions_error }}</p>
+  {% endif %}
+</section>
+
+{# ===================== Stage 4: DRL ================================= #}
+<section class="card">
+  <h2>Stage 4 &mdash; DRL route optimization (PPO) vs baseline</h2>
+  <p class="muted">Gymnasium environment with capacity enforced
+     <strong>inside</strong> the env (an oversized pickup is refused, not just
+     penalised), depot start/return, invalid-action penalty, and split trips
+     when a cluster exceeds the vehicle capacity. Stable-Baselines3 PPO is
+     trained with a fixed seed; the nearest-neighbour baseline runs over the
+     same stops, depot and cost matrix so any comparison is measured.</p>
+
+  <form method="post" class="inline-form stage-form" data-stage="drl">
+    {% csrf_token %}
+    <input type="hidden" name="source" value="{{ source }}">
+    <div class="field">
+      <label for="cluster_label2">Cluster</label>
+      <select id="cluster_label2" name="cluster_label">
+        <option value="">All locations in scope</option>
+        {% for choice in cluster_choices %}
+        <option value="{{ choice.label }}">
+          Cluster {{ choice.label }} ({{ choice.request_count }} req,
+          {{ choice.total_quantity_kg }} kg)
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="capacity_kg">Vehicle capacity (kg)</label>
+      <input type="number" id="capacity_kg" name="capacity_kg" step="1"
+             min="1" max="100000" value="{{ vehicle_capacity_default }}">
+    </div>
+    <div class="field">
+      <label for="episodes">PPO episodes</label>
+      <input type="number" id="episodes" name="episodes" step="1" min="1"
+             max="10000" value="200">
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="drl_train">Train PPO</button>
+      <button class="btn btn-primary" type="submit" name="action"
+              value="optimize">Run DRL Optimization</button>
+      <button class="btn" type="submit" name="action"
+              value="plant_check">FAISS plant check (aggregate)</button>
+    </div>
+  </form>
+
+  {% if drl_latest %}
+  <table class="table">
+    <thead>
+      <tr><th>Method</th><th class="num">Episodes</th><th class="num">Timesteps</th>
+          <th class="num">Mean reward</th><th class="num">Best reward</th>
+          <th>Cost source</th><th>Artifact</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{{ drl_latest.method }}</td>
+        <td class="num">{{ drl_latest.episodes }}</td>
+        <td class="num">{{ drl_latest.timesteps }}</td>
+        <td class="num">{% if drl_latest_mean is not None %}{{ drl_latest_mean }}{% else %}&mdash;{% endif %}</td>
+        <td class="num">{% if drl_latest_best is not None %}{{ drl_latest_best }}{% else %}&mdash;{% endif %}</td>
+        <td>{{ drl_latest.cost_source }}</td>
+        <td class="mono">{{ drl_latest.artifact_name }}</td>
+      </tr>
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No PPO training run yet &mdash; press
+     <strong>Train PPO</strong>.</p>
+  {% endif %}
+
+  {% if stage_results.optimize %}
+  {% with plan=stage_results.optimize comparison=stage_results.optimize.comparison %}
+  <h3>Measured comparison</h3>
+  <table class="table">
+    <thead>
+      <tr><th>Plan</th><th class="num">Distance</th><th class="num">Waste</th>
+          <th class="num">Trips</th><th class="num">Locations served</th>
+          <th class="num">Capacity use</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>DRL (PPO policy)</td>
+        <td class="num">{{ comparison.drl_distance_km }} km</td>
+        <td class="num">{{ comparison.drl_waste_kg }} kg</td>
+        <td class="num">{{ comparison.drl_trip_count }}</td>
+        <td class="num">{{ comparison.drl_locations_visited }}
+            ({% if comparison.drl_unserved %}{{ comparison.drl_unserved }} unserved{% else %}0 unserved{% endif %})</td>
+        <td class="num">{{ comparison.drl_capacity_utilization }}</td>
+      </tr>
+      <tr>
+        <td>Nearest-neighbour baseline</td>
+        <td class="num">{{ comparison.baseline_distance_km }} km</td>
+        <td class="num">{{ comparison.baseline_waste_kg }} kg</td>
+        <td class="num">{{ comparison.baseline_trip_count }}</td>
+        <td class="num">{{ comparison.baseline_locations_visited }}</td>
+        <td class="num">{{ comparison.baseline_capacity_utilization }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p><strong>Distance winner:</strong>
+     <span class="tag {% if comparison.distance_winner == 'baseline' %}tag-warn{% elif comparison.distance_winner == 'drl' %}tag-ok{% endif %}">
+       {{ comparison.distance_winner }}</span>
+     &mdash; {{ comparison.distance_note }}</p>
+  <p class="muted">{{ comparison.summary }} {{ comparison.time_note }}
+     {% if plan.depot.is_illustrative %}<br>Depot "{{ plan.depot.name }}"
+     is an <strong>illustrative</strong> demonstration coordinate, not a
+     verified facility.{% endif %}</p>
+
+  <h3>DRL trips</h3>
+  <table class="table">
+    <thead>
+      <tr><th>#</th><th>Stops in order</th><th class="num">Waste</th>
+          <th class="num">Distance</th><th class="num">Capacity use</th></tr>
+    </thead>
+    <tbody>
+      {% for t in plan.drl.trips %}
+      <tr>
+        <td>{{ t.trip }}</td>
+        <td>{% for s in t.order_labels %}{{ s }}{% if not forloop.last %} &rarr; {% endif %}{% endfor %}</td>
+        <td class="num">{{ t.waste_kg }} kg</td>
+        <td class="num">{{ t.distance_km }} km</td>
+        <td class="num">{{ t.capacity_utilization }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <h3>Baseline trips</h3>
+  <table class="table">
+    <thead>
+      <tr><th>#</th><th>Stops in order</th><th class="num">Waste</th>
+          <th class="num">Distance</th><th class="num">Capacity use</th></tr>
+    </thead>
+    <tbody>
+      {% for t in plan.baseline.trips %}
+      <tr>
+        <td>{{ t.trip }}</td>
+        <td>{% for s in t.order_labels %}{{ s }}{% if not forloop.last %} &rarr; {% endif %}{% endfor %}</td>
+        <td class="num">{{ t.waste_kg }} kg</td>
+        <td class="num">{{ t.distance_km }} km</td>
+        <td class="num">{{ t.capacity_utilization }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endwith %}
+  {% endif %}
+
+  {% if stage_results.plant_check %}
+  <h3>FAISS plant check for the aggregate batch</h3>
+  <p class="muted">{{ stage_results.plant_check.note }}
+     {{ stage_results.plant_check.contamination_note }}</p>
+  <table class="table">
+    <thead>
+      <tr><th>Locations</th><th class="num">Total</th>
+          <th class="num">Batch contamination</th>
+          <th class="num">Worst location</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>{{ stage_results.plant_check.location_count }}</td>
+        <td class="num">{{ stage_results.plant_check.aggregate_total_kg }} kg</td>
+        <td class="num">{{ stage_results.plant_check.batch_contamination_percent }}%</td>
+        <td class="num">{{ stage_results.plant_check.worst_location_contamination_percent }}%</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>Eligible plants:
+     <strong>{{ stage_results.plant_check.trace.steps.step4_eligibility_filtering.eligible }}</strong>,
+     recommended:
+     <strong>{{ stage_results.plant_check.trace.steps.step6_final_ranking.results|length }}</strong></p>
+  {% endif %}
+</section>
+
+{# ===================== Map ========================================== #}
+<section class="card card-wide">
+  <h2>Map &mdash; clusters, graph and routes</h2>
+  <p class="muted">Markers are coloured by the latest DBSCAN label
+     (grey = noise), grey lines are graph edges, orange = DRL route,
+     blue = nearest-neighbour baseline. Only stages that have actually run
+     are drawn.</p>
+  <div id="opt-map" style="height: 480px; border: 1px solid #e3e6ef;
+       border-radius: 8px;"></div>
+  <p class="muted" id="map-status">Loading map&hellip;</p>
+</section>
+
+{# ===================== Locations table ============================== #}
+<section class="card">
+  <h2>Locations in scope ({{ location_count }})</h2>
+  <table class="table">
+    <thead>
+      <tr><th>Code</th><th>Location</th><th class="num">Quantity</th>
+          <th>Provenance</th><th class="num">Contamination</th>
+          <th>Priority</th><th>Cluster</th><th>Scope</th></tr>
+    </thead>
+    <tbody>
+      {% for loc in locations %}
+      <tr>
+        <td class="mono">{{ loc.code }}</td>
+        <td>{{ loc.label }}</td>
+        <td class="num">{{ loc.quantity_kg }} kg</td>
+        <td class="muted">{{ loc.quantity_source }}</td>
+        <td class="num">{{ loc.contamination_percent }}%</td>
+        <td>{{ loc.priority }}</td>
+        <td>{% if loc.cluster is not None %}{{ loc.cluster }}{% else %}&mdash;{% endif %}</td>
+        <td>{% if loc.is_demo %}<span class="tag">sample</span>{% else %}<span class="tag tag-ok">real</span>{% endif %}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="8" class="muted">No locations with coordinates in this
+          scope. Run the seeder (<code>python manage.py
+          seed_collection_demo</code>) for sample data, or create real
+          collection requests.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  var payload = {{ map_payload_json|safe }};
+  var statusEl = document.getElementById("map-status");
+  if (typeof L === "undefined") {
+    statusEl.textContent = "Map library failed to load (offline?). Stage results above are unaffected.";
+    return;
+  }
+  var map = L.map("opt-map").setView([11.2588, 75.7804], 11);
+  var tiles = L.tileLayer(
+    "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
+    {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }
+  ).addTo(map);
+  tiles.on("tileerror", function () {
+    statusEl.textContent =
+      "Base map tiles could not be loaded; markers and routes remain available.";
+  });
+
+  var colours = { "-1": "#9aa0a6" };
+  var palette = ["#d34f07", "#1c6b30", "#4a5bd4", "#a15c07", "#7b2fa8",
+                 "#0f7f8f", "#b03060", "#3a6d1f"];
+  var drawn = 0;
+
+  (payload.edges || []).forEach(function (e) {
+    L.polyline([e.from, e.to], { color: "#b9bfcc", weight: 1.5,
+      opacity: 0.7 }).addTo(map);
+    drawn++;
+  });
+
+  (payload.markers || []).forEach(function (m) {
+    if (m.cluster !== null && m.cluster !== undefined && !colours[m.cluster]) {
+      colours[m.cluster] = palette[Object.keys(colours).length % palette.length];
+    }
+    var colour = m.cluster !== null && m.cluster !== undefined
+      ? colours[m.cluster] : "#5b6472";
+    var marker = L.circleMarker([m.lat, m.lon], {
+      radius: 8, color: "#fff", weight: 1.5, fillColor: colour, fillOpacity: 0.95
+    }).addTo(map);
+    marker.bindPopup(
+      "<strong>" + (m.code || "") + " " + m.label + "</strong><br>" +
+      m.quantity_kg + " kg (" + m.quantity_source + ")<br>" +
+      "contamination " + m.contamination_percent + "%<br>" +
+      "priority " + m.priority + "<br>" +
+      "cluster " + (m.cluster === null || m.cluster === undefined ? "n/a" : m.cluster) +
+      (m.is_demo ? "<br><em>sample/demo record</em>" : "")
+    );
+    drawn++;
+  });
+
+  (payload.routes || []).forEach(function (route) {
+    (route.trips || []).forEach(function (points) {
+      L.polyline(points, { color: route.colour, weight: 3,
+        opacity: 0.85, dashArray: route.kind === "baseline_plan" ? "6 4" : null
+      }).addTo(map);
+      drawn++;
+    });
+  });
+
+  if (payload.markers && payload.markers.length) {
+    map.fitBounds(payload.markers.map(function (m) {
+      return [m.lat, m.lon];
+    }), { padding: [24, 24] });
+  }
+  statusEl.textContent = drawn + " element(s) drawn from the latest stored runs.";
+})();
+
+// Loading state: disable every stage button while its form submits so a
+// slow training run cannot be double-submitted.
+document.querySelectorAll(".stage-form").forEach(function (form) {
+  form.addEventListener("submit", function () {
+    form.querySelectorAll("button[type=submit]").forEach(function (b) {
+      b.disabled = true;
+      b.dataset.label = b.textContent;
+      b.textContent = "Running\u2026";
+    });
+    var note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "Running the algorithm server-side \u2014 training can " +
+      "take a minute. This page will reload with the result.";
+    form.appendChild(note);
+  });
+});
+</script>
+{% endblock %}

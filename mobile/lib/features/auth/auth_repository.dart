@@ -103,6 +103,62 @@ class AuthRepository {
     }
   }
 
+  /// Edit the caller's own profile (`PATCH /me/`): name + phone only.
+  /// Email and role are read-only server-side and never sent.
+  Future<User> updateProfile({
+    required String firstName,
+    required String lastName,
+    String phone = '',
+  }) async {
+    try {
+      final response = await _client.patch(
+        '/me/',
+        data: {
+          'first_name': firstName,
+          'last_name': lastName,
+          'phone': phone,
+        },
+      );
+      return User.fromJson(Map<String, dynamic>.from(response.data as Map));
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  /// Rotate the caller's password (`POST /auth/change-password/`).
+  ///
+  /// The backend verifies `currentPassword`, runs the validator chain
+  /// and blacklists every refresh token, so the caller is signed out
+  /// everywhere after a successful change.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      await _client.post(
+        '/auth/change-password/',
+        data: {
+          'current_password': currentPassword,
+          'new_password': newPassword,
+        },
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  /// Ask for a password-reset link (`POST /auth/password-reset/`).
+  ///
+  /// The backend answers with the same generic message whether or not
+  /// the address exists (no account enumeration).
+  Future<void> requestPasswordReset({required String email}) async {
+    try {
+      await _client.post('/auth/password-reset/', data: {'email': email});
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
   /// Revoke the refresh token server-side, then clear local tokens
   /// regardless of the API outcome (sign-out must always succeed
   /// locally).

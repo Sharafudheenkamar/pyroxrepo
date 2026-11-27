@@ -1,0 +1,13 @@
+{
+  "export_version": "reviewed-corrections-v1",
+  "exported_at": "20261113T153941795785",
+  "csv": "reviewed_corrections_20261113T153941795785.csv",
+  "csv_sha256": "bf3f32483761f5e0ed48908e05bef6db0720ee565c6e90e71c65ff0194f70673",
+  "rows": 1,
+  "jobs": 1,
+  "correction_id_min": 1,
+  "correction_id_max": 1,
+  "source": "apps.classification.ClassificationCorrection",
+  "label_definition_version": "correction-v1",
+  "note": "Object-class review events for the YOLO side; NOT Random Forest polymer ground truth (that CSV is annotated separately from ml/templates/rf_ground_truth_template.csv)."
+}

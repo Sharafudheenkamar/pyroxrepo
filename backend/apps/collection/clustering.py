@@ -27,6 +27,7 @@ from .models import (
     ROUTABLE_STATUSES,
     Batch,
     ClusteringRun,
+    ClusterAssignment,
     CollectionRequest,
 )
 
@@ -60,12 +61,28 @@ def _mean(values: list[Decimal], places: str = "0.000001") -> Decimal:
     return (total / len(values)).quantize(Decimal(places), rounding=ROUND_HALF_UP)
 
 
+SOURCE_ALL = "all"
+SOURCE_SAMPLE = "sample"
+SOURCE_REAL = "real"
+SOURCE_CHOICES = (SOURCE_ALL, SOURCE_SAMPLE, SOURCE_REAL)
+
+
+def _source_filter_kwargs(source: str) -> dict:
+    """ORM kwargs narrowing a queryset to one data source."""
+    if source == SOURCE_SAMPLE:
+        return {"is_demo_request": True}
+    if source == SOURCE_REAL:
+        return {"is_demo_request": False}
+    return {}
+
+
 @transaction.atomic
 def run_clustering(
     *,
     eps_m: float | None = None,
     min_samples: int | None = None,
     created_by,
+    source: str = SOURCE_ALL,
 ) -> ClusteringRun:
     """Cluster open requests with consented coordinates into batches.
 
@@ -73,7 +90,25 @@ def run_clustering(
     both are validated before anything is written. The whole run is
     atomic: either the run + batches + links all exist, or nothing
     does.
+
+    ``source`` (added 2026-11-20 for the optimization dashboard) scopes
+    the run so sample/demo and real requests never get silently mixed:
+
+    * ``all`` (default -- existing behaviour unchanged) clusters every
+      open request and re-batches ALL of them;
+    * ``sample`` clusters only ``is_demo_request=True`` requests and
+      only re-batches those (real batches are left untouched);
+    * ``real`` clusters only non-demo requests.
+
+    Every eligible request (including noise, label ``-1``) gets a
+    ``ClusterAssignment`` row so the UI can colour markers and list
+    noise without re-running the algorithm. Historical runs keep their
+    own assignment rows -- assignments are per-run, never overwritten.
     """
+    if source not in SOURCE_CHOICES:
+        raise ValueError(
+            f"source must be one of {', '.join(SOURCE_CHOICES)}."
+        )
     eps = float(
         eps_m
         if eps_m is not None
@@ -90,6 +125,10 @@ def run_clustering(
         raise ValueError("min_samples must be in [2, 100].")
 
     open_qs = CollectionRequest.objects.filter(status__in=ROUTABLE_STATUSES)
+    if source == SOURCE_SAMPLE:
+        open_qs = open_qs.filter(is_demo_request=True)
+    elif source == SOURCE_REAL:
+        open_qs = open_qs.filter(is_demo_request=False)
     eligible = list(
         open_qs.filter(latitude__isnull=False, longitude__isnull=False)
         .order_by("created_at", "pk")
@@ -100,9 +139,14 @@ def run_clustering(
         .count()
     )
 
-    # A new run re-batches ALL open requests: clear every previous link
-    # first so stale batches can never linger.
-    CollectionRequest.objects.filter(batch__isnull=False).update(batch=None)
+    # A new run re-batches the requests IN SCOPE: clear their previous
+    # links first so stale batches can never linger. With source="all"
+    # that is every open request (the pre-existing behaviour); with a
+    # scoped source the other population's batches are left intact so
+    # demo and real runs never clobber each other.
+    CollectionRequest.objects.filter(
+        batch__isnull=False, **_source_filter_kwargs(source)
+    ).update(batch=None)
 
     run = ClusteringRun.objects.create(
         eps_m=Decimal(str(eps)),
@@ -112,6 +156,7 @@ def run_clustering(
         excluded_no_location=excluded_no_location,
         batch_count=0,
         noise_count=0,
+        source=source,
         created_by=created_by,
     )
 
@@ -139,6 +184,17 @@ def run_clustering(
         metric="haversine",
         algorithm="ball_tree",
     ).fit_predict(radians)
+
+    # Persist the raw per-request labels (incl. -1 noise) for the UI.
+    ClusterAssignment.objects.bulk_create(
+        [
+            ClusterAssignment(
+                run=run, request=row, label=int(label)
+            )
+            for row, label in zip(eligible, labels, strict=True)
+        ],
+        batch_size=500,
+    )
 
     noise_count = sum(1 for label in labels if label == -1)
     batch_by_label: dict[int, list[CollectionRequest]] = {}

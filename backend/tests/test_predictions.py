@@ -14,15 +14,22 @@ Honesty rules asserted here (MASTER section 5.13):
   source/version and geography with the number;
 * role gates: forecast runs and methodology writes are not citizen
   operations.
+
+Machine independence: the dev machine has TRAINED XGB/TFT artifacts
+under ``ml/artifacts/``. Tests that assert the honest
+``not_trained`` behaviour therefore pin ``TFT_ARTIFACT_DIR`` /
+``XGB_ARTIFACT_DIR`` to empty temp dirs (``NO_ARTIFACTS``) -- an
+artifact existing on one machine can never change a test outcome.
 """
 from __future__ import annotations
 
+import tempfile
 from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -32,6 +39,8 @@ from apps.predictions.models import (
     CarbonMethodology,
     Forecast,
     ForecastStatus,
+    FuelProductionPrediction,
+    TFTForecast,
 )
 from apps.predictions.services import (
     daily_report_series,
@@ -44,8 +53,24 @@ MODEL_STATUS_API = "/api/v1/system/model-status/"
 FORECASTS_API = "/api/v1/predictions/forecasts/"
 METHODOLOGIES_API = "/api/v1/carbon/methodologies/"
 ESTIMATE_API = "/api/v1/carbon/estimates/"
+TFT_STATUS_API = "/api/v1/system/tft-status/"
+FUEL_API = "/api/v1/predictions/fuel/"
+FUEL_LIST_API = "/api/v1/predictions/fuel/predictions/"
+FUEL_COMPARE_API = "/api/v1/predictions/fuel/compare/"
+WASTE_FORECAST_API = "/api/v1/predictions/waste-forecast/"
+CARBON_SAVINGS_API = "/api/v1/carbon/savings/"
 
 User = get_user_model()
+
+# --- machine-independent artifact pinning -----------------------------
+# Fresh-checkout behaviour (honest not_trained) must be what the tests
+# assert, regardless of whether this machine has trained artifacts.
+_EMPTY_TFT_DIR = tempfile.mkdtemp(prefix="pyrox-tft-empty-")
+_EMPTY_XGB_DIR = tempfile.mkdtemp(prefix="pyrox-xgb-empty-")
+NO_ARTIFACTS = override_settings(
+    TFT_ARTIFACT_DIR=_EMPTY_TFT_DIR,
+    XGB_ARTIFACT_DIR=_EMPTY_XGB_DIR,
+)
 
 
 def make_user(email: str, role: str = "citizen") -> User:
@@ -92,6 +117,7 @@ def make_methodology(
     return m
 
 
+@NO_ARTIFACTS
 class ForecastingHelperTests(TestCase):
     """Pure-function behaviour of ai.forecasting."""
 
@@ -188,6 +214,7 @@ class ForecastModelTests(TestCase):
         self.assertIn("values", ctx.exception.error_dict)
 
 
+@NO_ARTIFACTS
 class ForecastRunTests(TestCase):
     def setUp(self):
         self.admin = make_user("admin.fc@example.com", "administrator")
@@ -241,6 +268,7 @@ class ForecastRunTests(TestCase):
         )
 
 
+@NO_ARTIFACTS
 class PredictionsApiTests(APITestCase):
     def setUp(self):
         self.admin = make_user("admin.pred@example.com", "administrator")
@@ -503,3 +531,136 @@ class CarbonApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+@NO_ARTIFACTS
+class Phase10ServingApiTests(APITestCase):
+    """TFT status, gated fuel prediction, waste-forecast, carbon savings.
+
+    All run against EMPTY artifact dirs (fresh-checkout behaviour):
+    the endpoints must report honest statuses, persist nothing and
+    never serve a number when no trained model exists.
+    """
+
+    def setUp(self):
+        self.admin = make_user("admin.serve@example.com", "administrator")
+        self.manager = make_user("manager.serve@example.com", "plant_manager")
+        self.citizen = make_user("citizen.serve@example.com")
+
+    def test_tft_status_reports_honest_not_trained(self):
+        self.client.force_authenticate(self.citizen)
+        response = self.client.get(TFT_STATUS_API)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        body = response.json()
+        self.assertEqual(body["status"], "not_trained")
+        self.assertTrue(body["detail"])
+        self.assertIn("disclaimer", body)
+
+    def test_fuel_predict_is_dispatcher_only(self):
+        payload = {"features": {"total_feedstock_kg": 100}}
+        self.client.force_authenticate(self.citizen)
+        denied = self.client.post(FUEL_API, payload, format="json")
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_fuel_predict_refuses_without_model_and_stores_nothing(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(
+            FUEL_API,
+            {"features": {"total_feedstock_kg": 100}},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        body = response.json()
+        self.assertIsNone(body["prediction"])  # no number, no row
+        self.assertEqual(body["model_status"], "not_trained")
+        self.assertEqual(FuelProductionPrediction.objects.count(), 0)
+
+    def test_fuel_prediction_list_scopes_to_owner(self):
+        # One stored row (created directly -- serving is refused above).
+        FuelProductionPrediction.objects.create(
+            plant=None,
+            inputs={"total_feedstock_kg": 100},
+            predicted_oil_yield_kg=Decimal("42.500"),
+            model_version="xgb=test",
+            model_status="ready",
+            data_source="synthetic",
+            is_synthetic=True,
+            created_by=self.admin,
+        )
+        self.client.force_authenticate(self.citizen)
+        citizen_view = self.client.get(FUEL_LIST_API)
+        self.assertEqual(citizen_view.status_code, status.HTTP_200_OK)
+        self.assertEqual(citizen_view.json()["count"], 0)  # no IDOR
+        self.assertEqual(citizen_view.json()["scope"], "own_only")
+
+        self.client.force_authenticate(self.manager)
+        staff_view = self.client.get(FUEL_LIST_API)
+        self.assertEqual(staff_view.json()["count"], 1)
+        self.assertEqual(staff_view.json()["scope"], "all")
+
+    def test_waste_forecast_post_gated_and_honest(self):
+        payload = {"horizons": [7]}
+        self.client.force_authenticate(self.citizen)
+        denied = self.client.post(
+            WASTE_FORECAST_API, payload, format="json"
+        )
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(self.manager)
+        refused = self.client.post(
+            WASTE_FORECAST_API, payload, format="json"
+        )
+        self.assertEqual(refused.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(refused.json()["status"], "not_trained")
+        self.assertEqual(TFTForecast.objects.count(), 0)  # nothing stored
+
+        listed = self.client.get(WASTE_FORECAST_API)
+        self.assertEqual(listed.status_code, status.HTTP_200_OK)
+        self.assertEqual(listed.json()["count"], 0)
+
+    def test_carbon_savings_get_empty_state(self):
+        self.client.force_authenticate(self.citizen)
+        response = self.client.get(CARBON_SAVINGS_API)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        body = response.json()
+        self.assertIsNone(body["run_id"])  # no run, no numbers
+        self.assertEqual(body["potential_by_horizon"], {})
+        self.assertEqual(
+            body["verified"]["status"], "methodology_not_configured"
+        )
+        self.assertIsNone(body["verified"]["verified_kg_co2e"])
+
+    def test_carbon_savings_post_refusal_codes(self):
+        self.client.force_authenticate(self.admin)
+        # 1) no approved methodology -> methodology_not_configured.
+        no_method = self.client.post(
+            CARBON_SAVINGS_API, {"horizon_days": 7}, format="json"
+        )
+        self.assertEqual(
+            no_method.status_code, status.HTTP_400_BAD_REQUEST
+        )
+        self.assertEqual(
+            no_method.json()["details"]["methodology"]["code"],
+            "methodology_not_configured",
+        )
+
+        # 2) methodology approved but no persisted forecast run ->
+        #    forecast_not_available (a potential figure is never
+        #    invented from nothing).
+        make_methodology(active=True, approver=self.admin)
+        no_run = self.client.post(
+            CARBON_SAVINGS_API, {"horizon_days": 7}, format="json"
+        )
+        self.assertEqual(no_run.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            no_run.json()["details"]["forecast"]["code"],
+            "forecast_not_available",
+        )
+
+        # 3) invalid horizon -> 400 (never coerced into a guess).
+        bad_horizon = self.client.post(
+            CARBON_SAVINGS_API, {"horizon_days": 14}, format="json"
+        )
+        self.assertEqual(
+            bad_horizon.status_code, status.HTTP_400_BAD_REQUEST
+        )

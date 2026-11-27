@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// PyroX Material 3 theme (seed-based, light + dark).
 class PyroxTheme {

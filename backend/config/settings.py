@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "apps.plants",
     "apps.credits",
     "apps.predictions",
+    "apps.optimization",
     # Server-rendered dashboards for administrators / plant managers
     # (no models, no migrations -- see docs/DECISIONS.md D-006).
     "apps.web",
@@ -156,6 +157,10 @@ MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 # Path to the trained YOLO weights. Defaults to the documented training
 # output of ml/scripts/train_yolo.py (config yolo_baseline.yaml), so the
 # backend picks weights up automatically once training completes.
+# NOTE: ultralytics writes into a ``weights/`` subdirectory of the run
+# dir (ml/artifacts/<run>/weights/best.pt), and run_metadata.json sits
+# one level above it -- both were wrong here until 2026-11-20, which made
+# a completed training run still report not_trained.
 # Env name is YOLO_WEIGHTS_PATH (the old YOLO_MODEL_PATH key in .env was
 # never read by the backend -- see .env.example).
 # Status semantics (backend/ai/yolo_adapter.py):
@@ -165,7 +170,7 @@ MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 # Neither of the first two ever yields a synthetic prediction.
 YOLO_WEIGHTS_PATH = env(
     "YOLO_WEIGHTS_PATH",
-    default=str(REPO_ROOT / "ml" / "artifacts" / "yolo11n_baseline" / "best.pt"),
+    default=str(REPO_ROOT / "ml" / "artifacts" / "yolo11n_baseline" / "weights" / "best.pt"),
 )
 if YOLO_WEIGHTS_PATH and not Path(YOLO_WEIGHTS_PATH).is_absolute():
     # Resolve against the repo so the adapter's Path(...).is_file() check
@@ -173,6 +178,18 @@ if YOLO_WEIGHTS_PATH and not Path(YOLO_WEIGHTS_PATH).is_absolute():
     # gunicorn vs. tests).
     YOLO_WEIGHTS_PATH = str((REPO_ROOT / YOLO_WEIGHTS_PATH).resolve())
 YOLO_CONFIDENCE_THRESHOLD = env.float("YOLO_CONFIDENCE_THRESHOLD", default=0.25)
+
+# FAISS plant-recommendation index (spec section 6, 2026-11-20).
+# Directory holding plants.faiss + plants_meta.json (id<->plant mapping
+# and content hash). Rebuilt automatically whenever approved plant data
+# changes; `manage.py rebuild_faiss_index` forces a rebuild. Git-ignored
+# (derived artifact -- the database stays the source of truth).
+FAISS_INDEX_DIR = env(
+    "FAISS_INDEX_DIR",
+    default=str(BASE_DIR / "artifacts" / "faiss"),
+)
+if not Path(FAISS_INDEX_DIR).is_absolute():
+    FAISS_INDEX_DIR = str((REPO_ROOT / FAISS_INDEX_DIR).resolve())
 
 # OCR evidence source (Phase 5). EasyOCR is optional: absent -> adapter
 # status "not_configured" and classification proceeds without OCR.
@@ -221,6 +238,32 @@ FORECAST_BASELINE_VERSION = env(
     "FORECAST_BASELINE_VERSION", default="baseline-naive-v1"
 )
 
+# TFT waste-forecast artifacts (Phase 10). Same honesty gate as the
+# RF/XGB adapters: missing artifact files -> "not_trained" and the
+# forecast endpoint serves NO numbers. The forecast inputs CSV holds
+# the 60-day encoder windows (one per location) the serving adapter
+# reads at inference time. Tests pin TFT_ARTIFACT_DIR at an empty temp
+# dir so "not_trained" is asserted machine-independently.
+TFT_ARTIFACT_DIR = env(
+    "TFT_ARTIFACT_DIR", default=str(REPO_ROOT / "ml" / "artifacts" / "tft")
+)
+TFT_FORECAST_INPUTS = env(
+    "TFT_FORECAST_INPUTS",
+    default=str(
+        REPO_ROOT / "ml" / "datasets" / "tft" / "sample_waste_forecast_inputs.csv"
+    ),
+)
+TFT_MIN_TRAIN_WINDOWS = env.int("TFT_MIN_TRAIN_WINDOWS", default=100)
+
+# Carbon-savings recovery assumption (Phase 10). A documented
+# ILLUSTRATIVE assumption, not a measurement: forecast waste x this
+# rate = recoverable plastic. Labelled with every estimate it feeds.
+CARBON_RECOVERY_RATE = env.float("CARBON_RECOVERY_RATE", default=0.65)
+CARBON_RECOVERY_RATE_LABEL = env(
+    "CARBON_RECOVERY_RATE_LABEL",
+    default="illustrative academic assumption (not a measured rate)",
+)
+
 # Collection clustering + route baseline (Phase 8). Every value below
 # is an ASSUMPTION recorded per route/clustering run -- changing one
 # here changes future plans only, never retroactively rewrites history.
@@ -235,6 +278,25 @@ COLLECTION_SERVICE_SECONDS_PER_STOP = env.int(
     "COLLECTION_SERVICE_SECONDS_PER_STOP", default=300
 )
 COLLECTION_ROUTE_START_HOUR = env.int("COLLECTION_ROUTE_START_HOUR", default=8)
+
+# --- AI-based collection optimization (DBSCAN / GNN / DRL) --------------
+# Artifacts (GNN weights, PPO zips) live under ml/artifacts/optimization
+# (git-ignored). The database stores only artifact FILE NAMES, never
+# filesystem paths, and every model reports its real training metrics.
+OPTIMIZATION_ARTIFACT_DIR = env(
+    "OPTIMIZATION_ARTIFACT_DIR",
+    default=str(REPO_ROOT / "ml" / "artifacts" / "optimization"),
+)
+OPTIMIZATION_GRAPH_THRESHOLD_KM = env.float(
+    "OPTIMIZATION_GRAPH_THRESHOLD_KM", default=3.0
+)
+OPTIMIZATION_GNN_EPOCHS = env.int("OPTIMIZATION_GNN_EPOCHS", default=300)
+OPTIMIZATION_GNN_SEED = env.int("OPTIMIZATION_GNN_SEED", default=42)
+OPTIMIZATION_DRL_EPISODES = env.int("OPTIMIZATION_DRL_EPISODES", default=200)
+OPTIMIZATION_DRL_SEED = env.int("OPTIMIZATION_DRL_SEED", default=42)
+OPTIMIZATION_VEHICLE_CAPACITY_KG = env.float(
+    "OPTIMIZATION_VEHICLE_CAPACITY_KG", default=250.0
+)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -267,6 +329,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": f"{env.int('THROTTLE_ANON_RATE', default=60)}/min",
         "user": f"{env.int('THROTTLE_USER_RATE', default=300)}/min",
+        # Password-reset request/confirm (Phase D): deliberately low.
+        "password_reset": f"{env.int('THROTTLE_PASSWORD_RESET_RATE', default=5)}/min",
     },
     "EXCEPTION_HANDLER": "config.api.api_exception_handler",
     "DATETIME_FORMAT": "%Y-%m-%dT%H:%M:%S%z",
@@ -293,6 +357,23 @@ SIMPLE_JWT = {
     "UPDATE_LAST_LOGIN": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
+
+# --- Email (Phase D: password reset) ---
+# Console backend by default so dev/test never pretend to send real
+# mail; set EMAIL_BACKEND + EMAIL_* in .env for real SMTP delivery.
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default="django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="PyroX <no-reply@pyrox.local>")
+# Reset links expire after this many seconds (Django's
+# default_token_generator honours it); default = 3 days.
+PASSWORD_RESET_TIMEOUT = env.int("PASSWORD_RESET_TIMEOUT_SECONDS", default=60 * 60 * 24 * 3)
 
 # --- OpenAPI ---
 SPECTACULAR_SETTINGS = {

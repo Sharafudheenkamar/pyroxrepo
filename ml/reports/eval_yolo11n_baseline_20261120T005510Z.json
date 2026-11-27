@@ -1,0 +1,30 @@
+{
+  "evaluated_at": "2026-11-20T00:55:10.501551+00:00",
+  "status": "completed",
+  "run": "ml\\artifacts\\yolo11n_baseline",
+  "weights": {
+    "path": "ml\\artifacts\\yolo11n_baseline\\weights\\best.pt",
+    "sha256": "a8fc8c25d856f8648312c1266929580c3ce5c3120cff64e5ff42e57cb6e744df",
+    "bytes": 5503706
+  },
+  "dataset": "ml\\datasets\\trashnetpp_pyrox",
+  "split": "test",
+  "imgsz": 640,
+  "metrics": {
+    "mAP50": 0.5885941456637366,
+    "mAP50-95": 0.32454587496322507,
+    "speed_ms": {
+      "preprocess": 7.788946923056546,
+      "inference": 151.00756769220774,
+      "loss": 0.00016153812444267367,
+      "postprocess": 2.867367692166366
+    },
+    "metrics/precision(B)": 0.6974129663276314,
+    "metrics/recall(B)": 0.5277690211884443,
+    "metrics/mAP50(B)": 0.5885941456637366,
+    "metrics/mAP50-95(B)": 0.32454587496322507,
+    "fitness": 0.32454587496322507
+  },
+  "provenance": "model_predicted",
+  "note": "Metrics are the real output of the Ultralytics validation run over the on-disk test split; no values are synthetic."
+}

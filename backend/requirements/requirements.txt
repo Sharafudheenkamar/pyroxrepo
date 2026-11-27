@@ -9,5 +9,17 @@ psycopg[binary]==3.3.8
 django-cors-headers==4.9.0
 Pillow==13.0.0
 scikit-learn==1.9.1
+# FAISS vector index for the plant recommender (spec section 6);
+# faiss-cpu is sufficient (no GPU in dev/CI).
+faiss-cpu==1.16.0
+numpy==2.5.4
 # Production WSGI server (Phase 11 deployment config).
 gunicorn==27.0.1
+# --- AI-based collection optimization (DBSCAN / GNN / DRL) --------------
+# Graph neural network for edge-cost regression (real PyTorch Geometric
+# GCN -- no silent substitution with distance math).
+torch==2.15.0
+torch-geometric==2.8.1
+# Gymnasium environment + Stable-Baselines3 PPO route optimizer.
+gymnasium==1.4.0
+stable-baselines3==2.9.2

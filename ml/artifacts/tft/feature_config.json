@@ -1,0 +1,71 @@
+{
+  "targets": [
+    "pet_kg",
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "pvc_kg",
+    "ps_kg",
+    "other_kg",
+    "total_kg"
+  ],
+  "polymer_targets": [
+    "pet_kg",
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "pvc_kg",
+    "ps_kg",
+    "other_kg"
+  ],
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "point_prediction": "median (q50)",
+  "encoder_length": 60,
+  "decoder_length": 90,
+  "time_varying_known_reals": [
+    "time_idx",
+    "day_of_week",
+    "month",
+    "is_weekend"
+  ],
+  "time_varying_unknown_reals": [
+    "pet_kg",
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "pvc_kg",
+    "ps_kg",
+    "other_kg",
+    "total_kg",
+    "submission_count",
+    "collection_count",
+    "completed_collection_count",
+    "pending_kg"
+  ],
+  "static_categoricals": [
+    "location_id",
+    "location_type"
+  ],
+  "static_reals": [
+    "latitude",
+    "longitude"
+  ],
+  "group_ids": [
+    "location_id"
+  ],
+  "units": {
+    "pet_kg": "kg",
+    "hdpe_kg": "kg",
+    "pp_kg": "kg",
+    "ldpe_kg": "kg",
+    "pvc_kg": "kg",
+    "ps_kg": "kg",
+    "other_kg": "kg",
+    "total_kg": "kg"
+  },
+  "reconciliation": "clip at 0; polymer categories rescaled to sum to predicted total"
+}

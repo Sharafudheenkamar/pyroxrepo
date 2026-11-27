@@ -41,7 +41,10 @@ dependencies:
   image_picker: ^1.2.4
   geolocator: ^14.1.2
   http_parser: ^4.1.2
+  flutter_map: ^8.3.2
+  latlong2: ^0.10.1
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

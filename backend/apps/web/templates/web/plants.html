@@ -20,6 +20,7 @@
         <tr>
           <th>Plant</th>
           <th>Status</th>
+          <th>Approval</th>
           <th>Address</th>
           <th class="num">Nameplate (kg/day)</th>
           <th>Latest capacity snapshot</th>
@@ -29,11 +30,33 @@
       <tbody>
         {% for row in rows %}
         <tr>
-          <td><strong>{{ row.plant.name }}</strong></td>
+          <td><strong>{{ row.plant.name }}</strong>
+            {% if row.plant.is_demo %}<span class="tag">demo</span>{% endif %}</td>
           <td>
             <span class="tag {% if row.plant.is_open %}tag-ok{% endif %}">
               {{ row.plant.get_operating_status_display }}
             </span>
+          </td>
+          <td>
+            <span class="tag {% if row.plant.approval_status == 'approved' %}tag-ok{% endif %}">
+              {{ row.plant.get_approval_status_display }}
+            </span>
+            {% if user.is_administrator and row.plant.approval_status != 'approved' %}
+            <form method="post" action="{% url 'web:plant-approval' row.plant.pk %}"
+                  style="display:inline">
+              {% csrf_token %}
+              <input type="hidden" name="approval_status" value="approved">
+              <button class="btn btn-sm" type="submit">Approve</button>
+            </form>
+            {% endif %}
+            {% if user.is_administrator and row.plant.approval_status != 'rejected' %}
+            <form method="post" action="{% url 'web:plant-approval' row.plant.pk %}"
+                  style="display:inline">
+              {% csrf_token %}
+              <input type="hidden" name="approval_status" value="rejected">
+              <button class="btn btn-sm btn-ghost" type="submit">Reject</button>
+            </form>
+            {% endif %}
           </td>
           <td>
             {% if row.plant.address %}{{ row.plant.address }}
@@ -55,6 +78,8 @@
             {% endif %}
           </td>
           <td>
+            <a href="{% url 'web:plant-requests' row.plant.pk %}">Dashboard</a>
+            &middot;
             <a href="{% url 'web:plant-capacity' row.plant.pk %}">Capacity</a>
             {% if user.is_administrator %}
             &middot;

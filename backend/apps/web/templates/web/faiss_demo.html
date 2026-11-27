@@ -1,0 +1,325 @@
+{% extends "web/base.html" %}
+
+{% block title %}FAISS demo &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>FAISS plant recommendation &mdash; academic demonstration</h1>
+  <p class="muted">Every number on this page is produced by the live
+     pipeline over the current database: real
+     <code>faiss.IndexFlatL2</code> vectors, real haversine distances,
+     real eligibility checks. Nothing is simulated or hardcoded.</p>
+</div>
+
+{# ---- Index status (step 3 header, always visible) --------------- #}
+<section class="card">
+  <h2>FAISS index status</h2>
+  <div class="grid">
+    <p>Registered plants: <strong>{{ index.registered_plants }}</strong></p>
+    <p>Approved: <strong>{{ index.approved_plants }}</strong></p>
+    <p>Active: <strong>{{ index.active_plants }}</strong></p>
+    <p>Accepting requests: <strong>{{ index.accepting_plants }}</strong></p>
+    <p>Indexed in FAISS: <strong>{{ index.index.count }}</strong></p>
+    <p>Vector dimension: <strong>{{ index.dimension }}</strong>
+       ({{ index.index_type }})</p>
+    <p>Index file: <code>{{ index.index.index_file }}</code></p>
+    <p>Last built: <strong>{{ index.index.built_at|default:"not built yet" }}</strong></p>
+  </div>
+  <p class="note">Only <em>approved</em> plants are vectorized; the
+     index rebuilds automatically (content hash) whenever plant data
+     changes.</p>
+</section>
+
+<form method="post" autocomplete="off">
+  {% csrf_token %}
+
+  {# ---- Step 1: waste input ------------------------------------- #}
+  <section class="card">
+    <h2>Step 1 &mdash; Waste input</h2>
+    <div class="field">
+      <label for="submission">Stored submission (samples W001&ndash;W007)
+        or leave on &ldquo;manual entry&rdquo;</label>
+      <select id="submission" name="submission">
+        <option value="" {% if not selected_submission %}selected{% endif %}>
+          &mdash; manual entry &mdash;</option>
+        {% for sub in submissions %}
+        <option value="{{ sub.pk }}"
+          {% if selected_submission == sub.pk %}selected{% endif %}>
+          {% if sub.code %}{{ sub.code }}{% else %}#{{ sub.pk }}{% endif %}
+          &mdash; {{ sub.location_text }} ({{ sub.total_kg }} kg,
+          {{ sub.contamination_percent }}% contamination)
+        </option>
+        {% endfor %}
+      </select>
+      <p class="note">Pick a stored submission to reproduce a sample,
+         or fill the manual quantities below.</p>
+    </div>
+
+    <table class="table">
+      <thead>
+        <tr><th>Plastic</th><th class="num">Quantity (kg)</th></tr>
+      </thead>
+      <tbody>
+        {% for row in form_rows %}
+        <tr>
+          <td>{{ row.slug|upper }}</td>
+          <td class="num">
+            <input type="number" step="0.01" min="0"
+                   name="{{ row.slug }}_kg" value="{{ row.value }}">
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="grid">
+      <div class="field">
+        <label for="contamination_percent">Contamination (%)</label>
+        <input type="number" step="0.01" min="0" max="100"
+               id="contamination_percent" name="contamination_percent"
+               value="{{ form_values.contamination_percent }}">
+      </div>
+      <div class="field">
+        <label for="location_text">Collection location</label>
+        <input type="text" id="location_text" name="location_text"
+               value="{{ form_values.location_text }}"
+               placeholder="e.g. Kozhikode">
+      </div>
+      <div class="field">
+        <label for="latitude">Latitude</label>
+        <input type="number" step="any" id="latitude" name="latitude"
+               value="{{ form_values.latitude }}">
+      </div>
+      <div class="field">
+        <label for="longitude">Longitude</label>
+        <input type="number" step="any" id="longitude" name="longitude"
+               value="{{ form_values.longitude }}">
+      </div>
+      <div class="field">
+        <label for="description">Description</label>
+        <input type="text" id="description" name="description"
+               value="{{ form_values.description }}">
+      </div>
+      <div class="field">
+        <label>
+          <input type="checkbox" name="collection_required" value="true"
+                 {% if form_values.collection_required %}checked{% endif %}>
+          Collection required
+        </label>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="run">Run FAISS recommendation</button>
+    </div>
+  </section>
+
+  {% if trace %}
+
+  {# ---- Step 2: feature extraction ------------------------------ #}
+  <section class="card">
+    <h2>Step 2 &mdash; Feature extraction (waste query vector)</h2>
+    <p class="muted">{{ trace.steps.step2_feature_extraction.explanation }}</p>
+    <table class="table">
+      <thead>
+        <tr><th>#</th><th>Dimension</th><th class="num">Value</th>
+            <th>Waste side definition</th></tr>
+      </thead>
+      <tbody>
+        {% for row in trace.steps.step2_feature_extraction.rows %}
+        <tr>
+          <td>{{ row.index }}</td>
+          <td>{{ row.name }}</td>
+          <td class="num">{{ row.value }}</td>
+          <td class="muted">
+            {% for dim in trace.schema %}{% if dim.index == row.index %}
+              {{ dim.waste }} (scale: {{ dim.scale }})
+            {% endif %}{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="note">Dimension: {{ trace.steps.step2_feature_extraction.dimension }}
+       &mdash; the identical schema is used for every plant vector.</p>
+  </section>
+
+  {# ---- Step 3: plant vector index ------------------------------ #}
+  <section class="card">
+    <h2>Step 3 &mdash; Plant vector index</h2>
+    <div class="grid">
+      <p>Total registered plants:
+         <strong>{{ trace.steps.step3_plant_vector_index.registered_plants }}</strong></p>
+      <p>Approved plants:
+         <strong>{{ trace.steps.step3_plant_vector_index.approved_plants }}</strong></p>
+      <p>Active plants:
+         <strong>{{ trace.steps.step3_plant_vector_index.active_plants }}</strong></p>
+      <p>Plants indexed in FAISS:
+         <strong>{{ trace.steps.step3_plant_vector_index.indexed_plants }}</strong></p>
+      <p>Vector dimension:
+         <strong>{{ trace.steps.step3_plant_vector_index.dimension }}</strong></p>
+      <p>Index type:
+         <strong>{{ trace.steps.step3_plant_vector_index.index_type }}</strong></p>
+    </div>
+    <p class="note">Rebuilt this run:
+       {% if trace.steps.step3_plant_vector_index.index_status.rebuilt %}yes
+       {% else %}no (content hash unchanged){% endif %}
+       &middot; invalid vectors skipped:
+       {{ trace.steps.step3_plant_vector_index.index_status.skipped_invalid }}</p>
+  </section>
+
+  {# ---- Step 4: eligibility filtering --------------------------- #}
+  <section class="card">
+    <h2>Step 4 &mdash; Eligibility filtering (before FAISS)</h2>
+    <div class="grid">
+      <p>Plants before filtering:
+         <strong>{{ trace.steps.step4_eligibility_filtering.before_filtering }}</strong></p>
+      <p>Eligible:
+         <strong>{{ trace.steps.step4_eligibility_filtering.eligible }}</strong></p>
+      <p>Excluded:
+         <strong>{{ trace.steps.step4_eligibility_filtering.excluded }}</strong></p>
+    </div>
+    <p class="note">Rules:
+      {% for rule in trace.steps.step4_eligibility_filtering.rules %}
+        <br>&bull; {{ rule }}{% endfor %}
+    </p>
+    {% if trace.steps.step4_eligibility_filtering.excluded_plants %}
+    <div class="scroll">
+      <table class="table">
+        <thead>
+          <tr><th>Excluded plant</th><th>Reasons</th></tr>
+        </thead>
+        <tbody>
+          {% for entry in trace.steps.step4_eligibility_filtering.excluded_plants %}
+          <tr>
+            <td>{{ entry.plant_name }}
+              {% if entry.is_demo %}<span class="tag">demo</span>{% endif %}</td>
+            <td>
+              {% for reason in entry.reasons %}
+              <div><code>{{ reason.code }}</code> {{ reason.message }}</div>
+              {% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  {# ---- Step 5: FAISS search ------------------------------------ #}
+  <section class="card">
+    <h2>Step 5 &mdash; FAISS similarity search</h2>
+    {% if trace.steps.step5_faiss_search.empty_index %}
+    <p class="alert">The FAISS index is empty (no approved plants) &mdash;
+       no search was possible.</p>
+    {% else %}
+    <p>Query vector (same 13 values as step 2):
+       <code>{{ trace.steps.step5_faiss_search.query_vector }}</code></p>
+    <p>Search k = {{ trace.steps.step5_faiss_search.k }} (whole index),
+       eligible intersection =
+       {{ trace.steps.step5_faiss_search.eligible_retrieved }}.</p>
+    <div class="scroll">
+      <table class="table">
+        <thead>
+          <tr><th>Plant id (FAISS row)</th><th class="num">L2 distance (raw)</th>
+              <th>Eligible?</th></tr>
+        </thead>
+        <tbody>
+          {% for hit in trace.steps.step5_faiss_search.retrieved %}
+          <tr>
+            <td>{{ hit.plant_id }}</td>
+            <td class="num">{{ hit.l2_distance }}</td>
+            <td>{% if hit.eligible %}<span class="tag tag-ok">yes</span>
+                {% else %}<span class="tag">no</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="note">{{ trace.steps.step5_faiss_search.distance_note }}</p>
+    {% endif %}
+  </section>
+
+  {# ---- Step 6: final ranking ----------------------------------- #}
+  <section class="card">
+    <h2>Step 6 &mdash; Final ranking (top {{ trace.steps.step6_final_ranking.top_n }})</h2>
+    {% if trace.steps.step6_final_ranking.no_match %}
+    <p class="alert">{{ trace.steps.step6_final_ranking.no_match_message }}</p>
+    <p class="note">Examine step 4 above for the exact exclusion reason
+       of every registered plant.</p>
+    {% else %}
+    <p class="muted">{{ trace.steps.step6_final_ranking.formula }}</p>
+    {% for result in trace.steps.step6_final_ranking.results %}
+    <div class="card">
+      <h3>#{{ result.rank }} &mdash; {{ result.plant.name }}
+        {% if result.plant.is_demo %}<span class="tag">demo plant</span>{% endif %}
+        <span class="tag tag-ok">score {{ result.score }}</span></h3>
+      <div class="grid">
+        <p>Location: {{ result.plant.location_label }}</p>
+        <p>Accepted plastics:
+           {% for p in result.plant.accepted_plastics %}{{ p|upper }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+        <p>Available capacity:
+           {% if result.plant.available_kg %}{{ result.plant.available_kg }} kg
+           <span class="tag">{{ result.plant.capacity_provenance }}</span>
+           {% else %}<span class="muted">unknown</span>{% endif %}</p>
+        <p>Distance (haversine):
+           {% if result.distance_km %}{{ result.distance_km }} km
+           {% else %}<span class="muted">unknown</span>{% endif %}</p>
+        <p>Collection service:
+           {% if result.plant.provides_collection_service %}yes
+           {% else %}no{% endif %}
+           {% if result.plant.pickup_charge %} &middot; pickup INR
+           {{ result.plant.pickup_charge }}{% endif %}</p>
+        <p>FAISS L2 distance (raw): <strong>{{ result.l2_distance }}</strong></p>
+      </div>
+      <p><strong>Score components:</strong>
+        {% for key, value in result.components.items %}
+          {{ key }}={{ value }}{% if not forloop.last %} &middot; {% endif %}
+        {% endfor %}
+      </p>
+      <ul>
+        {% for explanation in result.explanations %}
+        <li>{{ explanation }}</li>
+        {% endfor %}
+      </ul>
+      <label>
+        <input type="radio" name="plant_id" value="{{ result.plant.id }}">
+        Select this plant for a collection request
+      </label>
+    </div>
+    {% endfor %}
+
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="request">Create collection request for the selected plant</button>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+</form>
+
+{% if created_request %}
+<section class="card">
+  <h2>Collection request created</h2>
+  <p>Request <strong>#{{ created_request.pk }}</strong>
+     &mdash; status
+     <span class="tag">{{ created_request.get_status_display }}</span>
+     {% if created_request.plant %}&mdash; plant
+     <strong>{{ created_request.plant.name }}</strong>{% endif %}
+     {% if created_request.submission %}&mdash; submission
+     <strong>{{ created_request.submission.code|default:created_request.submission.pk }}</strong>{% endif %}
+  </p>
+  {% if created_request.is_demo_request %}
+  <p class="alert">Academic demonstration: this request targets a demo
+     plant &mdash; no real collection commitment or external
+     notification is made. The plant can accept / reject / schedule it
+     from the Collection page.</p>
+  {% else %}
+  <p class="note">The selected plant can now accept, reject or schedule
+     this request from the Collection page.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

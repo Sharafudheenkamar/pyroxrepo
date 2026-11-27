@@ -1,0 +1,65 @@
+{
+  "feature_columns": [
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "lldpe_kg",
+    "pet_kg",
+    "ps_kg",
+    "pvc_kg",
+    "other_kg",
+    "total_feedstock_kg",
+    "moisture_percent",
+    "contamination_percent",
+    "mixed_plastic_indicator",
+    "temperature_c",
+    "processing_duration_min",
+    "heating_rate_c_per_min",
+    "sorting_quality",
+    "reactor_type",
+    "plant_id"
+  ],
+  "numerics": [
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "lldpe_kg",
+    "pet_kg",
+    "ps_kg",
+    "pvc_kg",
+    "other_kg",
+    "total_feedstock_kg",
+    "moisture_percent",
+    "contamination_percent",
+    "mixed_plastic_indicator",
+    "temperature_c",
+    "processing_duration_min",
+    "heating_rate_c_per_min"
+  ],
+  "categoricals": [
+    "sorting_quality",
+    "reactor_type",
+    "plant_id"
+  ],
+  "composition_columns": [
+    "hdpe_kg",
+    "pp_kg",
+    "ldpe_kg",
+    "lldpe_kg",
+    "pet_kg",
+    "ps_kg",
+    "pvc_kg",
+    "other_kg"
+  ],
+  "target": "actual_oil_yield_kg",
+  "units": {
+    "actual_oil_yield_kg": "kg",
+    "total_feedstock_kg": "kg",
+    "moisture_percent": "percent (0-100)",
+    "contamination_percent": "percent (0-100)",
+    "temperature_c": "degC",
+    "processing_duration_min": "minutes",
+    "heating_rate_c_per_min": "degC/min"
+  },
+  "encoding": "median impute + one-hot (handle_unknown=ignore)"
+}

@@ -1,0 +1,1 @@
+batch_id,plant_id,processing_date,feedstock_kg,hdpe_kg,pp_kg,ldpe_kg,lldpe_kg,pet_kg,ps_kg,pvc_kg,other_kg,moisture_percent,contamination_percent,sorting_quality,temperature_c,processing_duration_min,heating_rate_c_per_min,reactor_type,actual_oil_production_kg,operator_id,verification_status,notes

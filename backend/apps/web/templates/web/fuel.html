@@ -1,0 +1,192 @@
+{% extends "web/base.html" %}
+
+{% block title %}Fuel yield prediction &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>XGBoost fuel-yield prediction</h1>
+  <p class="muted">Everything on this page comes from a trained artifact
+     or persisted database rows: the status and metrics are read verbatim
+     from the training run's metadata, the comparison joins stored
+     predictions with recorded actual production. Nothing is pre-filled,
+     simulated or invented for display &mdash; an untrained model shows its
+     status, never a number.</p>
+</div>
+
+{# ===================== Model status ================================ #}
+<section class="card">
+  <h2>Model status</h2>
+  {% if xgb_status.status == "ready" %}
+  <p><span class="tag tag-ok">ready</span>
+     <span class="mono">{{ xgb_status.model_version }}</span></p>
+  <table class="table">
+    <thead>
+      <tr><th>Trained at</th><th class="num">Training rows</th>
+          <th>Target</th><th>Data source</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="mono">{{ xgb_status.trained_at }}</td>
+        <td class="num">{{ xgb_status.training_rows }}</td>
+        <td class="mono">{{ xgb_status.target }}</td>
+        <td>
+          {% if xgb_status.is_synthetic %}
+          <span class="tag tag-warn">synthetic</span>
+          ({{ xgb_status.data_source }})
+          {% else %}
+          {{ xgb_status.data_source }}
+          {% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="muted">{{ xgb_status.detail }}</p>
+  {% else %}
+  <p><span class="tag tag-warn">{{ xgb_status.status }}</span>
+     {{ xgb_status.detail }}</p>
+  <p class="muted">Data requirements:</p>
+  <ul class="muted">
+    {% for req in xgb_status.data_requirements %}
+    <li>{{ req }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="muted">{{ xgb_status.disclaimer }}</p>
+  {% if xgb_status.assumptions %}
+  <p class="muted">Assumptions recorded with the artifact:</p>
+  <ul class="muted">
+    {% for assumption in xgb_status.assumptions %}
+    <li>{{ assumption }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+{# ===================== Recorded metrics ============================ #}
+<section class="card">
+  <h2>Recorded evaluation metrics</h2>
+  {% if test_metrics %}
+  <table class="table">
+    <thead>
+      <tr><th>Split</th><th class="num">MAE</th><th class="num">RMSE</th>
+          <th class="num">R&sup2;</th><th class="num">n</th></tr>
+    </thead>
+    <tbody>
+      {% if validation_metrics %}
+      <tr>
+        <td>Validation (hyper-parameter selection)</td>
+        <td class="num">{{ validation_metrics.mae }}</td>
+        <td class="num">{{ validation_metrics.rmse }}</td>
+        <td class="num">{{ validation_metrics.r2 }}</td>
+        <td class="num">{{ validation_metrics.n }}</td>
+      </tr>
+      {% endif %}
+      <tr>
+        <td>Held-out test (group-disjoint batches)</td>
+        <td class="num">{{ test_metrics.mae }}</td>
+        <td class="num">{{ test_metrics.rmse }}</td>
+        <td class="num">{{ test_metrics.r2 }}</td>
+        <td class="num">{{ test_metrics.n }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="muted">{{ metrics_scope }}</p>
+  {% else %}
+  <p class="muted">No metrics recorded with this artifact &mdash; accuracy
+     figures are only shown when the training run recorded them.</p>
+  {% endif %}
+</section>
+
+{# ===================== Predicted vs actual ========================= #}
+<section class="card">
+  <h2>Predicted vs actual</h2>
+  {% if comparison.count %}
+  <p class="muted">{{ comparison.note }}</p>
+  <p class="muted">
+    <span style="display:inline-block;width:10px;height:10px;background:{{ predicted_colour }};border-radius:2px;"></span>
+    predicted (model) &nbsp;
+    <span style="display:inline-block;width:10px;height:10px;background:{{ actual_colour }};border-radius:2px;"></span>
+    actual (recorded)
+  </p>
+  {% if pair_chart_svg %}
+  <div class="chart-wrap">{{ pair_chart_svg|safe }}</div>
+  {% endif %}
+  <table class="table">
+    <thead>
+      <tr><th>Plant</th><th>Produced</th><th class="num">Predicted</th>
+          <th class="num">Actual</th><th class="num">Delta</th>
+          <th class="num">Delta %</th><th>Actual provenance</th>
+          <th>Verified</th></tr>
+    </thead>
+    <tbody>
+      {% for pair in comparison.pairs %}
+      <tr>
+        <td>{{ pair.plant_name }}</td>
+        <td class="mono">{{ pair.produced_at }}</td>
+        <td class="num">{{ pair.predicted_oil_yield_kg }} kg</td>
+        <td class="num">{{ pair.actual_oil_yield_kg }} kg</td>
+        <td class="num">{{ pair.delta_kg }} kg</td>
+        <td class="num">
+          {% if pair.delta_percent is not None %}{{ pair.delta_percent }}%{% else %}&mdash;{% endif %}
+        </td>
+        <td>{{ pair.actual_provenance }}</td>
+        <td>
+          {% if pair.actual_verified %}
+          <span class="tag tag-ok">verified</span>
+          {% else %}
+          <span class="tag">recorded</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No linked prediction/actual pairs yet. Record actual
+     production with a linked prediction
+     (<code>POST /api/v1/plants/production/</code>) to populate this
+     comparison &mdash; both sides keep their own provenance.</p>
+  {% endif %}
+</section>
+
+{# ===================== Persisted predictions ======================= #}
+<section class="card">
+  <h2>Persisted predictions ({{ prediction_count }})</h2>
+  <table class="table">
+    <thead>
+      <tr><th>#</th><th>Plant</th><th class="num">Predicted oil yield</th>
+          <th>Model version</th><th>Provenance</th><th>Data source</th>
+          <th>Created by</th><th>Created</th></tr>
+    </thead>
+    <tbody>
+      {% for row in predictions %}
+      <tr>
+        <td>{{ row.id }}</td>
+        <td>{% if row.plant %}{{ row.plant.name }}{% else %}&mdash;{% endif %}</td>
+        <td class="num">{{ row.predicted_oil_yield_kg }} kg</td>
+        <td class="mono">{{ row.model_version }}</td>
+        <td>{{ row.provenance }}</td>
+        <td>
+          {% if row.is_synthetic %}
+          <span class="tag tag-warn">synthetic</span>
+          {% else %}
+          {{ row.data_source }}
+          {% endif %}
+        </td>
+        <td>{% if row.created_by %}{{ row.created_by.email }}{% else %}&mdash;{% endif %}</td>
+        <td class="mono">{{ row.created_at }}</td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="8" class="muted">No predictions persisted yet &mdash;
+            <code>POST /api/v1/predictions/fuel/</code> (administrator or
+            plant manager) while the model is <code>ready</code>.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Predictions are <code>model_predicted</code> values:
+     they are never treated as measurements and never award credits on
+     their own.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,136 @@
+{% extends "web/base.html" %}
+
+{% block title %}{{ plant.name }} dashboard &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>{{ plant.name }}
+    <span class="tag {% if plant.is_open %}tag-ok{% endif %}">
+      {{ plant.get_operating_status_display }}</span>
+    <span class="tag">{{ plant.get_approval_status_display }}</span>
+    {% if plant.is_demo %}<span class="tag">demo plant</span>{% endif %}
+    {% if not plant.accepting_requests %}
+    <span class="tag">not accepting requests</span>{% endif %}
+  </h1>
+  <p class="muted">
+    <a href="{% url 'web:plants' %}">&larr; All plants</a>
+    &middot; <a href="{% url 'web:plant-edit' plant.pk %}">Edit</a>
+    &middot; <a href="{% url 'web:plant-capacity' plant.pk %}">Capacity</a>
+    &middot; <a href="{% url 'web:plant-materials' plant.pk %}">Materials</a>
+  </p>
+</div>
+
+<section class="card">
+  <h2>Registered details</h2>
+  <div class="grid">
+    <p>Contact person:
+      {% if plant.contact_person %}{{ plant.contact_person }}
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Phone:
+      {% if plant.contact_phone %}{{ plant.contact_phone }}
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Email:
+      {% if plant.contact_email %}{{ plant.contact_email }}
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>City: {{ plant.city|default:"—" }}</p>
+    <p>District: {{ plant.district|default:"—" }}</p>
+    <p>State: {{ plant.state|default:"—" }}</p>
+    <p>Address: {{ plant.address|default:"—" }}</p>
+    <p>Coordinates: {{ plant.latitude }}, {{ plant.longitude }}</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Accepted plastic types</h2>
+  {% if materials %}
+  <p>
+    {% for row in materials %}
+    <span class="tag {% if row.is_accepted %}tag-ok{% endif %}">
+      {{ row.category.name }}
+      {% if not row.is_accepted %}(rejected){% endif %}
+    </span>
+    {% endfor %}
+  </p>
+  {% else %}
+  <p class="empty">No material decisions recorded &mdash; compatibility
+     is unspecified and treated as incompatible by the recommender.</p>
+  {% endif %}
+  <p class="note">Accepts mixed plastic waste:
+     {% if plant.accepts_mixed_plastic %}yes{% else %}no{% endif %}</p>
+</section>
+
+<section class="card">
+  <h2>Capacity &amp; quality</h2>
+  <div class="grid">
+    <p>Available now:
+      {% if latest %}
+      <strong>{{ latest.available_kg|floatformat:2 }} kg</strong>
+      on {{ latest.snapshot_date }}
+      <span class="tag">{{ latest.get_provenance_display }}</span>
+      {% else %}<span class="muted">no snapshot recorded</span>{% endif %}</p>
+    <p>Maximum processing (daily):
+      {% if plant.daily_capacity_kg %}{{ plant.daily_capacity_kg|floatformat:2 }} kg/day
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Maximum per batch:
+      {% if plant.batch_capacity_kg %}{{ plant.batch_capacity_kg|floatformat:2 }} kg
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Minimum waste quantity:
+      {% if plant.min_waste_kg %}{{ plant.min_waste_kg|floatformat:2 }} kg
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Max contamination allowed:
+      {% if plant.max_contamination_percent %}{{ plant.max_contamination_percent|floatformat:2 }}%
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Collection radius:
+      {% if plant.collection_radius_km %}{{ plant.collection_radius_km|floatformat:1 }} km
+      {% else %}<span class="muted">not given</span>{% endif %}</p>
+    <p>Collection service:
+      {% if plant.provides_collection_service %}yes
+      {% if plant.vehicle_capacity_kg %}(vehicle {{ plant.vehicle_capacity_kg }} kg){% endif %}
+      {% if plant.pickup_charge %} &middot; pickup INR {{ plant.pickup_charge }}{% endif %}
+      {% else %}no{% endif %}</p>
+  </div>
+  {% if latest and latest.note %}<p class="note">{{ latest.note }}</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Incoming collection requests
+      <span class="tag">{{ incoming|length }} total</span></h2>
+  {% for group in groups %}
+    {% if group.rows %}
+    <h3>{{ group.label }}
+      <span class="tag {% if group.status == 'rejected' or group.status == 'cancelled' %}{% else %}tag-ok{% endif %}">
+        {{ group.rows|length }}</span></h3>
+    <div class="scroll">
+      <table class="table">
+        <thead>
+          <tr><th>#</th><th>Submission</th><th>Requested by</th>
+              <th>Created</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for req in group.rows %}
+          <tr>
+            <td>{{ req.pk }}
+              {% if req.is_demo_request %}<span class="tag">demo</span>{% endif %}</td>
+            <td>{% if req.submission %}
+              {% if req.submission.code %}{{ req.submission.code }}
+              {% else %}#{{ req.submission.pk }}{% endif %}
+              ({{ req.submission.total_kg }} kg)
+              {% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>{{ req.requested_by.email }}</td>
+            <td>{{ req.created_at|date:"Y-m-d H:i" }}</td>
+            <td><a href="{% url 'web:collection-detail' req.pk %}">Open</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  {% empty %}
+  <p class="empty">No incoming requests for this plant yet.</p>
+  {% endfor %}
+  {% if incoming %}
+  <p class="note">Accept / reject / schedule / complete actions live on
+     each request's Collection page (backend-enforced state machine).</p>
+  {% endif %}
+</section>
+{% endblock %}

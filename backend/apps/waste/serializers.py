@@ -13,6 +13,7 @@ honesty boundary):
 """
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -21,10 +22,13 @@ from rest_framework import serializers
 from apps.accounts.models import User
 from apps.core.fields import RoundedDecimalField
 from apps.waste.models import (
+    PLASTIC_SLUGS,
     ReportImage,
     ReportStatus,
+    SubmissionPrefillSource,
     WasteCategory,
     WasteReport,
+    WasteSubmission,
     WeightSource,
 )
 from apps.waste.services import (
@@ -378,3 +382,160 @@ class ReportStatusSerializer(serializers.Serializer):
     """Target status for a lifecycle transition."""
 
     status = serializers.ChoiceField(choices=ReportStatus.choices)
+
+
+# ---------------------------------------------------------------------------
+# Waste submissions for FAISS recommendation (spec section 5, 2026-11-20)
+# ---------------------------------------------------------------------------
+
+
+class WasteSubmissionSerializer(serializers.ModelSerializer):
+    """Read representation: composition, provenance and location."""
+
+    total_kg = serializers.SerializerMethodField()
+    created_by_email = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WasteSubmission
+        fields = [
+            "id",
+            "code",
+            "created_by",
+            "created_by_email",
+            *[f"{slug}_kg" for slug in PLASTIC_SLUGS],
+            "total_kg",
+            "contamination_percent",
+            "location_text",
+            "latitude",
+            "longitude",
+            "description",
+            "image",
+            "collection_required",
+            "prefill_source",
+            "yolo_prefill",
+            "is_demo",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_by",
+            "created_by_email",
+            "is_demo",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_total_kg(self, obj) -> str:
+        return str(obj.total_kg)
+
+    def get_created_by_email(self, obj) -> str:
+        return obj.created_by.email
+
+
+class WasteSubmissionCreateSerializer(serializers.ModelSerializer):
+    """Create a submission from corrected/entered quantities.
+
+    ``total_kg`` is recomputed by the model on save (never client-
+    supplied). ``image`` is optional. ``yolo_prefill``/
+    ``prefill_source`` record honestly what a detector reported when
+    one was used -- the stored quantities themselves are always the
+    user-entered values (image detection does not measure mass).
+    """
+
+    image = serializers.ImageField(required=False, allow_null=True)
+    latitude = RoundedDecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-90"),
+        max_value=Decimal("90"),
+        required=False,
+        allow_null=True,
+    )
+    longitude = RoundedDecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-180"),
+        max_value=Decimal("180"),
+        required=False,
+        allow_null=True,
+    )
+    contamination_percent = RoundedDecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal("0"),
+        max_value=Decimal("100"),
+        required=False,
+        default=Decimal("0"),
+    )
+
+    class Meta:
+        model = WasteSubmission
+        fields = [
+            "id",
+            "code",
+            *[f"{slug}_kg" for slug in PLASTIC_SLUGS],
+            "contamination_percent",
+            "location_text",
+            "latitude",
+            "longitude",
+            "description",
+            "image",
+            "collection_required",
+            "prefill_source",
+            "yolo_prefill",
+        ]
+        read_only_fields = ["id"]
+
+    def validate(self, attrs: dict) -> dict:
+        present = [
+            slug
+            for slug in PLASTIC_SLUGS
+            if (attrs.get(f"{slug}_kg") or Decimal("0")) > 0
+        ]
+        if not present:
+            raise serializers.ValidationError(
+                {
+                    "composition": (
+                        "At least one plastic type must have a quantity "
+                        "above zero."
+                    )
+                }
+            )
+        if (attrs.get("latitude") is None) != (
+            attrs.get("longitude") is None
+        ):
+            raise serializers.ValidationError(
+                {
+                    "coordinates": (
+                        "latitude and longitude must be given together."
+                    )
+                }
+            )
+        if attrs.get("prefill_source") == SubmissionPrefillSource.YOLO:
+            if not attrs.get("yolo_prefill"):
+                raise serializers.ValidationError(
+                    {
+                        "yolo_prefill": (
+                            "prefill_source='yolo' requires the actual "
+                            "detector output in yolo_prefill (no "
+                            "invented predictions)."
+                        )
+                    }
+                )
+        return attrs
+
+    def create(self, validated_data: dict) -> WasteSubmission:
+        validated_data["created_by"] = self.context["request"].user
+        # Demo rows are created only by the seeder, never by the API.
+        validated_data.pop("is_demo", None)
+        if not validated_data.get("code"):
+            validated_data.pop("code", None)
+        try:
+            return WasteSubmission.objects.create(**validated_data)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(
+                exc.message_dict
+                if hasattr(exc, "message_dict")
+                else exc.messages
+            ) from exc

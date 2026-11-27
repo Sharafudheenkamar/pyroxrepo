@@ -1,0 +1,16 @@
+Watching for file changes with StatReloader
+2026-11-14 04:03:32,302 INFO django.utils.autoreload Watching for file changes with StatReloader
+[14/Nov/2026 04:03:38] "GET /api/v1/system/health/ HTTP/1.1" 200 37
+[14/Nov/2026 04:03:42] "POST /api/v1/auth/login/ HTTP/1.1" 200 726
+D:\2026 projects\pyrox\backend\apps\accounts\serializers.py changed, reloading.
+2026-11-14 09:57:01,948 INFO django.utils.autoreload D:\2026 projects\pyrox\backend\apps\accounts\serializers.py changed, reloading.
+Watching for file changes with StatReloader
+2026-11-14 09:57:06,913 INFO django.utils.autoreload Watching for file changes with StatReloader
+D:\2026 projects\pyrox\backend\config\urls.py changed, reloading.
+2026-11-14 12:06:38,037 INFO django.utils.autoreload D:\2026 projects\pyrox\backend\config\urls.py changed, reloading.
+Watching for file changes with StatReloader
+2026-11-14 12:06:41,303 INFO django.utils.autoreload Watching for file changes with StatReloader
+D:\2026 projects\pyrox\backend\config\settings.py changed, reloading.
+2026-11-14 12:06:58,408 INFO django.utils.autoreload D:\2026 projects\pyrox\backend\config\settings.py changed, reloading.
+Watching for file changes with StatReloader
+2026-11-14 12:06:59,928 INFO django.utils.autoreload Watching for file changes with StatReloader

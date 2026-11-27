@@ -1,0 +1,2 @@
+sample_id,classification_id,correction_id,original_predicted_category,corrected_category,evidence_status,is_unknown,yolo_status,ocr_status,threshold_version,rules_version,model_version,reviewer,reason,review_date,label_definition_version,export_version
+cls-1-c1,1,1,unknown,plastic_bottle,incomplete,true,not_configured,not_configured,provisional-v1,rules-v1,yolo=not_configured|ocr=not_configured,reviewer.smoke@example.com,bottle silhouette visible in live smoke,2026-11-13,correction-v1,reviewed-corrections-v1

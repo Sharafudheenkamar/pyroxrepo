@@ -14,19 +14,31 @@ administrator-approved parameters -- no value is invented:
 """
 from __future__ import annotations
 
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db.models import Count
+from django.db import transaction
+from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from ai import forecasting
 from apps.waste.models import WasteReport
 
-from .models import CarbonMethodology, Forecast, ForecastStatus
+from .models import (
+    CarbonMethodology,
+    CarbonSavingsBasis,
+    CarbonSavingsEstimate,
+    Forecast,
+    ForecastStatus,
+    FuelProductionPrediction,
+    Provenance,
+    TFTForecast,
+)
 
 #: Supported forecast targets -- only series PyroX actually persists.
 SUPPORTED_TARGETS = {
@@ -302,8 +314,470 @@ def model_status() -> dict[str, Any]:
                 "id": "tft_forecast",
                 "status": tft["status"],
                 "detail": tft["detail"],
-                "adapter": "ai.forecasting (status only)",
+                "adapter": "ai.forecasting.TFTServingAdapter",
+                "model_version": tft.get("model_version"),
+                "horizons_days": forecasting.TFT_HORIZONS,
+                "data_source": tft.get("data_source"),
+                "is_synthetic": tft.get("is_synthetic"),
             },
         ],
         "generated_at": timezone.now().isoformat(),
+    }
+
+
+# ==========================================================================
+# Phase 10: XGB fuel prediction (artifact-gated, persisted)
+# ==========================================================================
+def predict_fuel_yield(*, features: dict[str, Any], plant=None,
+                       user=None) -> dict[str, Any]:
+    """Run the XGBoost adapter and persist a prediction when ready.
+
+    When the model is not ``ready`` the payload carries the honest
+    status with ``prediction: None`` -- no row, no number (the adapter
+    never fabricates a yield).
+    """
+    from ai import xgb_adapter
+
+    adapter = xgb_adapter.get_adapter()
+    status = adapter.status()
+    base: dict[str, Any] = {
+        "model_status": status["status"],
+        "model_version": status.get("model_version"),
+        "training_rows": status.get("training_rows"),
+        "detail": status["detail"],
+        "data_requirements": status.get("data_requirements"),
+        "data_source": status.get("data_source"),
+        "is_synthetic": status.get("is_synthetic"),
+        "disclaimer": status.get("disclaimer"),
+        "prediction": None,
+    }
+    if status["status"] != "ready":
+        return base
+
+    result = adapter.predict(features)
+    if result.get("value") is None:
+        return {
+            **base,
+            "model_status": result["model_status"],
+            "detail": result["detail"],
+        }
+
+    record = FuelProductionPrediction.objects.create(
+        plant=plant,
+        inputs=features,
+        predicted_oil_yield_kg=Decimal(str(round(float(result["value"]), 3))),
+        model_version=str(result.get("model_version") or ""),
+        model_status="ready",
+        data_source=str(status.get("data_source") or "unknown"),
+        is_synthetic=bool(status.get("is_synthetic")),
+        created_by=user,
+    )
+    return {
+        **base,
+        "prediction": {
+            "id": record.pk,
+            "predicted_oil_yield_kg": str(record.predicted_oil_yield_kg),
+            "units": "kg",
+            "provenance": Provenance.MODEL_PREDICTED,
+            "created_at": record.created_at.isoformat(),
+        },
+        "detail": (
+            "model prediction of oil yield -- NOT a measurement; record "
+            "actual production separately and compare"
+        ),
+    }
+
+
+def predicted_vs_actual(*, plant_id: int | None = None) -> dict[str, Any]:
+    """Join verified-quality ACTUAL records with their linked prediction.
+
+    Both sides keep their own provenance: predicted stays
+    ``model_predicted``, actual stays ``measured``/``user_entered`` --
+    the comparison never rewrites either (immutability rule).
+    """
+    from apps.plants.models import ActualProductionRecord
+
+    records = ActualProductionRecord.objects.filter(
+        prediction__isnull=False
+    ).select_related("prediction", "plant", "recorded_by")
+    if plant_id is not None:
+        records = records.filter(plant_id=plant_id)
+
+    pairs = []
+    for record in records:
+        predicted = record.prediction.predicted_oil_yield_kg
+        actual = record.oil_yield_kg
+        delta = actual - predicted
+        percent = (
+            float((delta / predicted) * 100) if predicted else None
+        )
+        pairs.append({
+            "actual_record_id": record.pk,
+            "prediction_id": record.prediction.pk,
+            "plant_id": record.plant_id,
+            "plant_name": record.plant.name,
+            "produced_at": record.produced_at.isoformat(),
+            "predicted_oil_yield_kg": str(predicted),
+            "actual_oil_yield_kg": str(actual),
+            "delta_kg": str(delta),
+            "delta_percent": (
+                round(percent, 2) if percent is not None else None
+            ),
+            "actual_provenance": record.provenance,
+            "actual_verified": record.verified,
+            "is_synthetic": record.prediction.is_synthetic,
+        })
+    return {
+        "pairs": pairs,
+        "count": len(pairs),
+        "note": (
+            "predicted = XGBoost model output (model_predicted); actual "
+            "= recorded production (measured/user_entered, verified "
+            "flag shown); neither side is ever overwritten"
+        ),
+    }
+
+
+# ==========================================================================
+# Phase 10: TFT waste forecast (artifact-gated, persisted)
+# ==========================================================================
+def tft_forecast_status() -> dict[str, Any]:
+    """GET /system/tft-status/ -- honest TFT readiness."""
+    return forecasting.TFTServingAdapter().status()
+
+
+def latest_tft_run_id() -> str | None:
+    row = TFTForecast.objects.order_by("-created_at").first()
+    return row.run_id if row else None
+
+
+def run_tft_forecast(*, user=None,
+                     horizons: list[int] | None = None) -> dict[str, Any]:
+    """Run the serving adapter for real and persist location x horizon
+    rows. Refuses (status != ``ok``) without a trained model -- no rows
+    and no numbers are produced."""
+    adapter = forecasting.TFTServingAdapter()
+    result = adapter.forecast(horizons=horizons)
+    if result.get("status") != "ok":
+        return result
+
+    run_id = uuid.uuid4().hex[:24]
+    origin = date.fromisoformat(result["forecast_origin"])
+    rows = [
+        TFTForecast(
+            run_id=run_id,
+            location_id=location["location_id"],
+            location_name=location["location_name"],
+            horizon_days=entry["horizon_days"],
+            forecast_origin=origin,
+            forecast_start=date.fromisoformat(entry["forecast_start_date"]),
+            forecast_end=date.fromisoformat(entry["forecast_end_date"]),
+            predicted_total_kg=Decimal(str(entry["predicted_total_kg"])),
+            q10_total_kg=Decimal(str(entry["q10_total_kg"])),
+            q90_total_kg=Decimal(str(entry["q90_total_kg"])),
+            polymer_kg=entry["polymer_kg"],
+            model_version=str(result.get("model_version") or ""),
+            data_source=str(result.get("data_source") or "synthetic"),
+            is_synthetic=bool(result.get("is_synthetic", True)),
+            generated_by=user,
+        )
+        for location in result["locations"]
+        for entry in location["forecasts"]
+    ]
+    with transaction.atomic():
+        TFTForecast.objects.bulk_create(rows)
+    return {
+        **result,
+        "run_id": run_id,
+        "persisted_rows": len(rows),
+        "generated_at": timezone.now().isoformat(),
+    }
+
+
+def forecast_run_totals(run_id: str | None = None) -> dict[str, Any]:
+    """Aggregate a persisted run by horizon (real DB aggregation)."""
+    run_id = run_id or latest_tft_run_id()
+    if run_id is None:
+        return {"run_id": None, "horizons": {}}
+    horizon_sums = (
+        TFTForecast.objects.filter(run_id=run_id)
+        .values("horizon_days")
+        .annotate(
+            total_kg=Sum("predicted_total_kg"),
+            q10_kg=Sum("q10_total_kg"),
+            q90_kg=Sum("q90_total_kg"),
+            locations=Count("id"),
+        )
+        .order_by("horizon_days")
+    )
+    return {
+        "run_id": run_id,
+        "horizons": {
+            str(entry["horizon_days"]): {
+                "predicted_total_kg": str(entry["total_kg"]),
+                "q10_total_kg": str(entry["q10_kg"]),
+                "q90_total_kg": str(entry["q90_kg"]),
+                "locations": entry["locations"],
+            }
+            for entry in horizon_sums
+        },
+    }
+
+
+# ==========================================================================
+# Phase 10: carbon savings potential vs verified
+# ==========================================================================
+def _recovery_assumption() -> tuple[Decimal, str]:
+    rate = Decimal(str(getattr(settings, "CARBON_RECOVERY_RATE", 0.65)))
+    label = str(
+        getattr(
+            settings,
+            "CARBON_RECOVERY_RATE_LABEL",
+            "illustrative academic assumption (not a measured rate)",
+        )
+    )
+    return rate, label
+
+
+def _verified_oil_and_factor() -> tuple[Decimal, CarbonMethodology]:
+    """Verified actual production x the ACTIVE approved methodology."""
+    from apps.plants.models import ActualProductionRecord
+
+    methodology = active_carbon_methodology()
+    if methodology is None:
+        raise ValidationError(
+            {
+                "methodology": ValidationError(
+                    "no active administrator-approved carbon "
+                    "methodology is configured; verified savings are "
+                    "refused rather than guessed.",
+                    code="methodology_not_configured",
+                )
+            }
+        )
+    total = ActualProductionRecord.objects.filter(verified=True).aggregate(
+        total=Sum("oil_yield_kg")
+    )["total"] or Decimal("0")
+    return Decimal(total), methodology
+
+
+def verified_carbon_savings() -> dict[str, Any]:
+    """Live verified panel: verified records x active factor."""
+    try:
+        total_oil, methodology = _verified_oil_and_factor()
+    except ValidationError as exc:
+        return {
+            "status": "methodology_not_configured",
+            "detail": exc.messages[0]
+            if exc.messages else "no active methodology",
+            "verified_oil_kg": None,
+            "verified_kg_co2e": None,
+        }
+    verified = (
+        total_oil * methodology.emission_factor_kg_co2e_per_kg
+    ).quantize(Decimal("0.001"))
+    return {
+        "status": "verified" if total_oil > 0 else "no_verified_records",
+        "verified_oil_kg": str(total_oil.quantize(Decimal("0.001"))),
+        "verified_kg_co2e": str(verified),
+        "methodology": methodology.name,
+        "methodology_version": methodology.version,
+        "emission_factor_kg_co2e_per_kg": str(
+            methodology.emission_factor_kg_co2e_per_kg
+        ),
+        "note": (
+            "computed ONLY from administrator-verified actual production "
+            "records; stays 0 while none exist"
+        ),
+    }
+
+
+def estimate_carbon_savings(*, horizon_days: int,
+                            user=None) -> dict[str, Any]:
+    """Potential carbon savings from the LATEST persisted TFT run.
+
+    potential = forecast_total_kg x recovery assumption x ACTIVE
+    methodology factor -- rule-derived from a MODEL FORECAST, therefore
+    ``verified_kg_co2e`` stays 0 and the row reads
+    ``potential_not_verified``. Refuses without a forecast run or an
+    approved methodology (no number without its source).
+    """
+    methodology = active_carbon_methodology()
+    if methodology is None:
+        raise ValidationError(
+            {
+                "methodology": ValidationError(
+                    "no active administrator-approved carbon "
+                    "methodology is configured; estimates are refused "
+                    "rather than guessed.",
+                    code="methodology_not_configured",
+                )
+            }
+        )
+    run_id = latest_tft_run_id()
+    if run_id is None:
+        raise ValidationError(
+            {
+                "forecast": ValidationError(
+                    "no persisted TFT forecast run exists; train the "
+                    "TFT and POST /api/v1/predictions/waste-forecast/ "
+                    "first -- a potential figure is never invented.",
+                    code="forecast_not_available",
+                )
+            }
+        )
+    rows = list(
+        TFTForecast.objects.filter(run_id=run_id, horizon_days=horizon_days)
+    )
+    if not rows:
+        raise ValidationError(
+            {
+                "horizon_days": ValidationError(
+                    f"no persisted forecast for horizon "
+                    f"{horizon_days} in run {run_id}.",
+                    code="horizon_not_available",
+                )
+            }
+        )
+
+    factor = methodology.emission_factor_kg_co2e_per_kg
+    recovery, recovery_label = _recovery_assumption()
+    forecast_total = sum(
+        (row.predicted_total_kg for row in rows), Decimal("0")
+    )
+    recoverable_total = (forecast_total * recovery).quantize(
+        Decimal("0.01")
+    )
+    potential_total = (recoverable_total * factor).quantize(
+        Decimal("0.001")
+    )
+    verified = verified_carbon_savings()
+
+    breakdown = {
+        "breakdown_version": "breakdown_v2",
+        "formula": (
+            "kg_co2e = forecast_total_kg * recovery_rate * "
+            "emission_factor_kg_co2e_per_kg"
+        ),
+        "forecast_run_id": run_id,
+        "forecast_horizon_days": horizon_days,
+        "forecast_total_kg": str(forecast_total),
+        "forecast_provenance": "model_predicted",
+        "recovery_rate": str(recovery),
+        "recovery_rate_label": recovery_label,
+        "emission_factor_kg_co2e_per_kg": str(factor),
+        "factor_source": methodology.factor_source,
+        "methodology": {
+            "id": methodology.pk,
+            "name": methodology.name,
+            "version": methodology.version,
+            "baseline": methodology.baseline,
+            "approved_by": methodology.approved_by.email
+            if methodology.approved_by_id else None,
+            "approved_at": (
+                methodology.approved_at.isoformat()
+                if methodology.approved_at else None
+            ),
+        },
+        "potential_kg_co2e": str(potential_total),
+        "verified_kg_co2e": verified.get("verified_kg_co2e"),
+        "states": {
+            "potential": "potential_not_verified",
+            "verified": verified.get("status"),
+        },
+        "disclaimer": (
+            "potential combines a MODEL FORECAST with an illustrative "
+            "recovery assumption and an approved emission factor; it "
+            "is an UNVERIFIED estimate and never an awarded credit"
+        ),
+    }
+
+    estimate = CarbonSavingsEstimate.objects.create(
+        basis=CarbonSavingsBasis.FORECAST_POTENTIAL,
+        horizon_days=horizon_days,
+        location_id="",
+        source_weight_kg=recoverable_total,
+        forecast_total_kg=forecast_total,
+        recovery_rate=recovery,
+        recovery_rate_label=recovery_label,
+        methodology=methodology,
+        emission_factor_kg_co2e_per_kg=factor,
+        factor_source=methodology.factor_source,
+        potential_kg_co2e=potential_total,
+        verified_kg_co2e=Decimal("0"),
+        verification_status="potential_not_verified",
+        provenance=Provenance.RULE_DERIVED,
+        breakdown=breakdown,
+        created_by=user,
+    )
+    return {
+        "estimate_id": estimate.pk,
+        "basis": estimate.basis,
+        "horizon_days": horizon_days,
+        "locations": len(rows),
+        "forecast_total_kg": str(forecast_total),
+        "recoverable_plastic_kg": str(recoverable_total),
+        "potential_kg_co2e": str(potential_total),
+        "verified_kg_co2e": "0.000",
+        "verification_status": "potential_not_verified",
+        "verified_panel": verified,
+        "breakdown": breakdown,
+        "created_at": estimate.created_at.isoformat(),
+    }
+
+
+def carbon_savings_overview() -> dict[str, Any]:
+    """GET panel: persisted potential by horizon + live verified."""
+    run_id = latest_tft_run_id()
+    potential: dict[str, Any] = {}
+    if run_id is not None:
+        rows = TFTForecast.objects.filter(run_id=run_id)
+        by_horizon = (
+            rows.values("horizon_days")
+            .annotate(
+                total_kg=Sum("predicted_total_kg"),
+                locations=Count("id"),
+            )
+            .order_by("horizon_days")
+        )
+        recovery, recovery_label = _recovery_assumption()
+        factor_row = active_carbon_methodology()
+        factor = (
+            factor_row.emission_factor_kg_co2e_per_kg
+            if factor_row is not None else None
+        )
+        for entry in by_horizon:
+            key = str(entry["horizon_days"])
+            if factor is None:
+                potential[key] = {
+                    "forecast_total_kg": str(entry["total_kg"]),
+                    "potential_kg_co2e": None,
+                    "status": "methodology_not_configured",
+                }
+                continue
+            recoverable = (
+                Decimal(entry["total_kg"]) * recovery
+            ).quantize(Decimal("0.01"))
+            potential[key] = {
+                "forecast_total_kg": str(entry["total_kg"]),
+                "recoverable_plastic_kg": str(recoverable),
+                "potential_kg_co2e": str(
+                    (recoverable * factor).quantize(Decimal("0.001"))
+                ),
+                "verification_status": "potential_not_verified",
+                "locations": entry["locations"],
+            }
+    return {
+        "run_id": run_id,
+        "potential_by_horizon": potential,
+        "verified": verified_carbon_savings(),
+        "recovery_assumption": {
+            "rate": str(_recovery_assumption()[0]),
+            "label": _recovery_assumption()[1],
+        },
+        "note": (
+            "potential = forecast x recovery assumption x approved "
+            "factor (UNVERIFIED); verified = administrator-verified "
+            "actual production x the same factor"
+        ),
     }

@@ -318,9 +318,21 @@ stack.
 
 -   Decision: The backend locates trained YOLO weights via the
     `YOLO_WEIGHTS_PATH` environment variable, defaulting to
-    `ml/artifacts/yolo11n_baseline/best.pt` (the documented output of
-    `ml/scripts/train_yolo.py`) resolved against the repository root.
+    `ml/artifacts/yolo11n_baseline/weights/best.pt` (the actual output
+    of `ml/scripts/train_yolo.py`) resolved against the repository root.
     Relative paths never depend on the server's working directory.
+    *Correction 2026-11-20:* the default previously read
+    `ml/artifacts/yolo11n_baseline/best.pt`, missing the `weights/`
+    subdirectory ultralytics creates. First real training completed
+    successfully but the backend still reported `not_trained` because of
+    it. Three places were wrong in the same way and are now fixed:
+    `train_yolo.py`'s artifact check (it printed "produced no weight
+    files" for a run that had just written them, exiting 1),
+    `eval_yolo.py`'s `find_weights()` (it reported `not_trained` and
+    could not evaluate), and this default + `.env.example`. The adapter's
+    metadata lookup now also checks one level above the weights file so
+    `run_metadata.json` still resolves -- provenance stays
+    `best.pt@<sha256>` instead of degrading to the bare file name.
 -   Reason: `.env`/`.env.example` previously documented a
     `YOLO_MODEL_PATH` key that no code read, so the adapter always saw
     an empty path (`not_configured`) even after training produced

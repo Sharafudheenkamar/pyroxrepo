@@ -42,6 +42,7 @@ from .serializers import (
     ClusteringRunSerializer,
     CollectionRequestCreateSerializer,
     CollectionRequestSerializer,
+    PlantActionSerializer,
     RoutePlanSerializer,
     RouteReorderSerializer,
     RouteSerializer,
@@ -259,6 +260,91 @@ class CollectionRequestTransitionView(APIView):
             collection_request, context={"request": request}
         )
         return Response(detail.data)
+
+
+class CollectionRequestPlantActionView(APIView):
+    """POST /collection-requests/{id}/plant-action/ (spec section 7).
+
+    The selected plant (via plant_manager/admin staff sessions) may
+    ACCEPT, REJECT, SCHEDULE or COMPLETE its linked request. Requires
+    the request to carry a ``plant``; every move runs through the same
+    state machine and appends its own immutable StatusEvent.
+
+    Demo plants (``is_demo_request=True``) perform no external action:
+    the response carries an explicit academic-demonstration notice.
+    """
+
+    #: action -> target status (complete is handled specially below).
+    ACTION_TARGET = {
+        "accept": CollectionRequestStatus.ACCEPTED,
+        "reject": CollectionRequestStatus.REJECTED,
+        "schedule": CollectionRequestStatus.SCHEDULED,
+        "complete": CollectionRequestStatus.COMPLETED,
+    }
+
+    def post(self, request, pk: int):
+        _dispatcher_or_403(request.user)
+        collection_request = get_object_or_404(
+            permitted_requests(request.user), pk=pk
+        )
+        serializer = PlantActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action = serializer.validated_data["action"]
+        note = serializer.validated_data.get("note", "")
+
+        if collection_request.plant_id is None:
+            raise ValidationError(
+                {
+                    "plant": {
+                        "code": "no_plant_linked",
+                        "message": (
+                            "This request has no selected plant -- use "
+                            "the normal transition endpoint."
+                        ),
+                    }
+                }
+            )
+
+        target = self.ACTION_TARGET[action]
+        try:
+            if (
+                action == "complete"
+                and collection_request.status
+                == CollectionRequestStatus.ASSIGNED
+            ):
+                # Physical collection: assigned -> in_progress ->
+                # completed, two audited transitions.
+                collection_request.transition_to(
+                    CollectionRequestStatus.IN_PROGRESS,
+                    actor=request.user,
+                    note=f"plant action: start collection. {note}".strip(),
+                )
+            collection_request.transition_to(
+                target,
+                actor=request.user,
+                note=f"plant action: {action}. {note}".strip(),
+            )
+        except DjangoValidationError as exc:
+            raise _api_error(exc) from exc
+
+        for route in Route.objects.filter(
+            stops__request=collection_request,
+            status=Route.Status.PLANNED,
+        ).distinct():
+            maybe_complete_route(route)
+
+        detail = CollectionRequestSerializer(
+            collection_request, context={"request": request}
+        )
+        payload = detail.data
+        payload["demo_notice"] = (
+            "Academic demonstration: this request targets a DEMO plant "
+            "-- no real collection commitment or external notification "
+            "is made."
+            if collection_request.is_demo_request
+            else None
+        )
+        return Response(payload)
 
 
 class CollectionRequestAssignView(APIView):

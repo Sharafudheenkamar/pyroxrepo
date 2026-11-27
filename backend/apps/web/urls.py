@@ -6,7 +6,7 @@ template with these pages.
 """
 from django.urls import path
 
-from . import views
+from . import forecast_views, optimization_views, views
 
 app_name = "web"
 
@@ -14,6 +14,16 @@ urlpatterns = [
     path("", views.overview, name="overview"),
     path("login/", views.login_view, name="login"),
     path("logout/", views.logout_view, name="logout"),
+    path(
+        "password-reset/",
+        views.password_reset_request,
+        name="password-reset-request",
+    ),
+    path(
+        "password-reset/confirm/<str:uidb64>/<str:token>/",
+        views.password_reset_confirm,
+        name="password-reset-confirm",
+    ),
     path("collection/", views.collection, name="collection"),
     path(
         "collection/<int:pk>/",
@@ -36,6 +46,27 @@ urlpatterns = [
         views.plant_materials,
         name="plant-materials",
     ),
+    path(
+        "plants/<int:pk>/requests/",
+        views.plant_requests,
+        name="plant-requests",
+    ),
+    path(
+        "plants/<int:pk>/approval/",
+        views.plant_approval,
+        name="plant-approval",
+    ),
+    # Academic FAISS demonstration (spec section 11).
+    path("faiss-demo/", views.faiss_demo, name="faiss-demo"),
+    # AI-based waste collection optimization (DBSCAN / GNN / DRL).
+    path(
+        "optimization/",
+        optimization_views.optimization,
+        name="optimization",
+    ),
+    # XGBoost fuel prediction + TFT waste forecast / carbon savings.
+    path("fuel/", forecast_views.fuel, name="fuel"),
+    path("forecast/", forecast_views.forecast, name="forecast"),
     path("review/", views.review_queue, name="review"),
     # Administrator-only pages (also guarded inside the views).
     path("users/", views.users, name="users"),

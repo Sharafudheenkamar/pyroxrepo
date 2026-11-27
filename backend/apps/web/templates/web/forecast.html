@@ -1,0 +1,274 @@
+{% extends "web/base.html" %}
+
+{% block title %}Waste forecast &amp; carbon savings &middot; PyroX{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>TFT waste forecast &amp; carbon savings</h1>
+  <p class="muted">A real Temporal Fusion Transformer
+     (<code>pytorch-forecasting</code>) forecasts plastic-waste
+     availability for 7/30/90 days; persisted runs feed a carbon-savings
+     panel that always separates <strong>potential</strong> (forecast
+     &times; recovery assumption &times; approved factor, unverified) from
+     <strong>verified</strong> (administrator-verified actual production
+     only). Every number below is produced by a stored run or a live
+     aggregation &mdash; nothing is pre-filled.</p>
+</div>
+
+{# ===================== TFT status + action ========================= #}
+<section class="card">
+  <h2>Model status</h2>
+  {% if tft_status.status == "trained" %}
+  <p><span class="tag tag-ok">trained</span>
+     <span class="mono">{{ tft_status.model_version }}</span></p>
+  <table class="table">
+    <thead>
+      <tr><th>Trained at</th><th class="num">Encoder / decoder</th>
+          <th class="num">Targets</th><th>Quantiles</th><th>Data source</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="mono">{{ tft_status.trained_at }}</td>
+        <td class="num">{{ tft_status.encoder_length }} / {{ tft_status.decoder_length }} days</td>
+        <td class="num">{{ tft_status.targets|length }}</td>
+        <td class="mono">{% for q in tft_status.quantiles %}{{ q }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+        <td>
+          {% if tft_status.is_synthetic %}
+          <span class="tag tag-warn">synthetic</span>
+          ({{ tft_status.data_source }})
+          {% else %}
+          {{ tft_status.data_source }}
+          {% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  {% else %}
+  <p><span class="tag tag-warn">{{ tft_status.status }}</span>
+     {{ tft_status.detail }}</p>
+  {% endif %}
+  <p class="muted">{{ tft_status.disclaimer }}</p>
+
+  {% if tft_status.validation_metrics %}
+  <h3>Recorded validation metrics</h3>
+  <table class="table">
+    <thead>
+      <tr><th>Scope</th><th class="num">MAE</th><th class="num">RMSE</th>
+          <th class="num">MAPE %</th><th class="num">Pinball loss</th>
+          <th class="num">Coverage 90 %</th><th class="num">n</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>total_kg (validation window)</td>
+        <td class="num">{{ tft_status.validation_metrics.total_kg.mae }}</td>
+        <td class="num">{{ tft_status.validation_metrics.total_kg.rmse }}</td>
+        <td class="num">{{ tft_status.validation_metrics.total_kg.mape_percent }}</td>
+        <td class="num">{{ tft_status.validation_metrics.total_kg.pinball_loss }}</td>
+        <td class="num">{{ tft_status.validation_metrics.total_kg.coverage_90_percent }}</td>
+        <td class="num">{{ tft_status.validation_metrics.total_kg.n }}</td>
+      </tr>
+      <tr>
+        <td>pooled (all targets)</td>
+        <td class="num">{{ tft_status.validation_metrics.pooled.mae }}</td>
+        <td class="num">{{ tft_status.validation_metrics.pooled.rmse }}</td>
+        <td class="num">{{ tft_status.validation_metrics.pooled.mape_percent }}</td>
+        <td class="num">{{ tft_status.validation_metrics.pooled.pinball_loss }}</td>
+        <td class="num">{{ tft_status.validation_metrics.pooled.coverage_90_percent }}</td>
+        <td class="num">{{ tft_status.validation_metrics.pooled.n }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="muted">{{ tft_status.validation_metrics.scope|default:tft_status.metrics_scope }}</p>
+  {% endif %}
+
+  <form method="post" class="inline-form stage-form">
+    {% csrf_token %}
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="run-forecast">Run forecast &amp; persist run</button>
+    </div>
+  </form>
+  <p class="muted">Runs the trained artifact server-side and stores one
+     row per location &times; horizon. Without a trained artifact the run
+     is refused with its honest status and nothing is persisted.</p>
+</section>
+
+{# ===================== Latest run totals =========================== #}
+<section class="card">
+  <h2>Latest forecast run</h2>
+  {% if run_totals.run_id %}
+  <p>Run <span class="mono">{{ run_totals.run_id }}</span> &mdash;
+     {{ run_count }} run(s) stored, {{ estimate_count }} carbon estimate(s).</p>
+
+  {% if forecast_chart_svg %}
+  <div class="chart-wrap">{{ forecast_chart_svg|safe }}</div>
+  {% endif %}
+
+  <table class="table">
+    <thead>
+      <tr><th>Horizon</th><th class="num">Predicted total</th>
+          <th class="num">q10 (low)</th><th class="num">q90 (high)</th>
+          <th class="num">Locations</th></tr>
+    </thead>
+    <tbody>
+      {% for key, entry in run_totals.horizons.items %}
+      <tr>
+        <td>{{ key }} days</td>
+        <td class="num">{{ entry.predicted_total_kg }} kg</td>
+        <td class="num">{{ entry.q10_total_kg }} kg</td>
+        <td class="num">{{ entry.q90_total_kg }} kg</td>
+        <td class="num">{{ entry.locations }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <form method="get" class="inline-form">
+    <div class="field">
+      <label for="horizon">Per-location rows</label>
+      <select id="horizon" name="horizon" onchange="this.form.submit()">
+        {% for h in horizons %}
+        <option value="{{ h }}" {% if horizon == h %}selected{% endif %}>{{ h }} days</option>
+        {% endfor %}
+      </select>
+    </div>
+  </form>
+  <table class="table">
+    <thead>
+      <tr><th>Location</th><th class="num">Predicted</th>
+          <th class="num">q10</th><th class="num">q90</th>
+          <th>Window</th><th>Composition (kg)</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.location_name }} <span class="muted">({{ row.location_id }})</span></td>
+        <td class="num">{{ row.predicted_total_kg }} kg</td>
+        <td class="num">{{ row.q10_total_kg }} kg</td>
+        <td class="num">{{ row.q90_total_kg }} kg</td>
+        <td class="mono">{{ row.forecast_start }} &rarr; {{ row.forecast_end }}</td>
+        <td class="muted">
+          {% for polymer, kg in row.polymer_kg.items %}
+          {{ polymer }}={{ kg }}{% if not forloop.last %}, {% endif %}
+          {% endfor %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6" class="muted">No persisted rows for this
+          horizon &mdash; press <strong>Run forecast</strong> above.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No forecast run persisted yet &mdash; press
+     <strong>Run forecast</strong> (a trained TFT artifact is required;
+     the button reports the honest status when it is missing).</p>
+  {% endif %}
+</section>
+
+{# ===================== Carbon savings ============================== #}
+<section class="card">
+  <h2>Carbon savings: potential vs verified</h2>
+  <p class="muted">{{ carbon.note }}</p>
+
+  <form method="post" class="inline-form stage-form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="carbon_horizon">Horizon</label>
+      <select id="carbon_horizon" name="horizon_days">
+        {% for h in horizons %}
+        <option value="{{ h }}">{{ h }} days</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" name="action"
+              value="estimate-carbon">Create potential estimate</button>
+    </div>
+  </form>
+  <p class="muted">Refused (flash message, no row) when no forecast run or
+     no administrator-approved methodology exists. Recovery assumption:
+     <strong>{{ carbon.recovery_assumption.rate }}</strong> &mdash;
+     {{ carbon.recovery_assumption.label }}.</p>
+
+  <h3>Potential (forecast-derived, <span class="tag tag-warn">unverified</span>)</h3>
+  <table class="table">
+    <thead>
+      <tr><th>Horizon</th><th class="num">Forecast total</th>
+          <th class="num">Recoverable plastic</th>
+          <th class="num">Potential kg CO2e</th><th>Status</th></tr>
+    </thead>
+    <tbody>
+      {% for key, entry in carbon.potential_by_horizon.items %}
+      <tr>
+        <td>{{ key }} days</td>
+        <td class="num">{{ entry.forecast_total_kg }} kg</td>
+        <td class="num">{% if entry.recoverable_plastic_kg %}{{ entry.recoverable_plastic_kg }} kg{% else %}&mdash;{% endif %}</td>
+        <td class="num">
+          {% if entry.potential_kg_co2e %}{{ entry.potential_kg_co2e }}{% else %}&mdash;{% endif %}
+        </td>
+        <td>
+          {% if entry.verification_status %}
+          <span class="tag tag-warn">{{ entry.verification_status }}</span>
+          {% else %}
+          <span class="tag tag-warn">{{ entry.status }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="5" class="muted">No persisted forecast run &mdash;
+          potential savings cannot be computed (and are never invented).</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Verified (<span class="tag tag-ok">administrator-verified actual production</span>)</h3>
+  <table class="table">
+    <thead>
+      <tr><th>Status</th><th class="num">Verified oil (kg)</th>
+          <th class="num">Verified kg CO2e</th><th>Methodology</th>
+          <th class="num">Factor (kg CO2e/kg)</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          {% if carbon.verified.status == "verified" %}
+          <span class="tag tag-ok">verified</span>
+          {% else %}
+          <span class="tag">{{ carbon.verified.status }}</span>
+          {% endif %}
+        </td>
+        <td class="num">{% if carbon.verified.verified_oil_kg %}{{ carbon.verified.verified_oil_kg }}{% else %}&mdash;{% endif %}</td>
+        <td class="num">{% if carbon.verified.verified_kg_co2e %}{{ carbon.verified.verified_kg_co2e }}{% else %}&mdash;{% endif %}</td>
+        <td>
+          {% if carbon.verified.methodology %}
+          {{ carbon.verified.methodology }} (v{{ carbon.verified.methodology_version }})
+          {% else %}&mdash;{% endif %}
+        </td>
+        <td class="num">
+          {% if carbon.verified.emission_factor_kg_co2e_per_kg %}
+          {{ carbon.verified.emission_factor_kg_co2e_per_kg }}
+          {% else %}&mdash;{% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  {% if carbon.verified.note %}
+  <p class="muted">{{ carbon.verified.detail }}{{ carbon.verified.note }}</p>
+  {% endif %}
+</section>
+
+<script>
+// Loading state: disable forecast/estimate buttons while the server runs
+// the model so a slow inference cannot be double-submitted.
+document.querySelectorAll(".stage-form").forEach(function (form) {
+  form.addEventListener("submit", function () {
+    form.querySelectorAll("button[type=submit]").forEach(function (b) {
+      b.disabled = true;
+      b.dataset.label = b.textContent;
+      b.textContent = "Running\u2026";
+    });
+  });
+});
+</script>
+{% endblock %}

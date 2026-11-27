@@ -135,6 +135,52 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Edit the signed-in profile (`PATCH /me/`) and refresh state.
+  Future<bool> updateProfile({
+    required String firstName,
+    required String lastName,
+    String phone = '',
+  }) async {
+    state = state.copyWith(isLoading: true, errorMessage: () => null);
+    try {
+      final user = await _repo.updateProfile(
+        firstName: firstName,
+        lastName: lastName,
+        phone: phone,
+      );
+      state = state.copyWith(isLoading: false, user: () => user);
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: () => e.message);
+      return false;
+    }
+  }
+
+  /// Rotate the password. On success the backend has revoked every
+  /// refresh token, so this controller signs the session out locally
+  /// too -- the caller lands on the login screen with the message.
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    state = state.copyWith(isLoading: true, errorMessage: () => null);
+    try {
+      await _repo.changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+      await _repo.logout();
+      state = const AuthState(
+        initialized: true,
+        errorMessage: 'Password changed. Please sign in again.',
+      );
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(isLoading: false, errorMessage: () => e.message);
+      return false;
+    }
+  }
+
   void clearError() {
     if (state.errorMessage != null) {
       state = state.copyWith(errorMessage: () => null);

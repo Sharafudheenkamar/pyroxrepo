@@ -43,10 +43,12 @@ from apps.plants.services import (
     RECOMMENDER_METHOD,
     haversine_km,
 )
+from apps.predictions.models import FuelProductionPrediction
 from apps.waste.models import WasteCategory
 
 PLANTS_API = "/api/v1/plants/"
 RECOMMEND_API = "/api/v1/plants/recommend/"
+PRODUCTION_API = "/api/v1/plants/production/"
 
 User = get_user_model()
 
@@ -769,3 +771,125 @@ class HaversineHelperTests(TestCase):
         polar = haversine_km(60.0, 0.0, 60.0, 1.0)
         self.assertLess(polar, equator)
         self.assertAlmostEqual(polar / equator, 0.5000, delta=0.01)
+
+
+# ==========================================================================
+# Phase 10: ACTUAL production records + administrator verification
+# ==========================================================================
+class ProductionRecordTests(APITestCase):
+    """Recording actual production and verifying it (backend-enforced).
+
+    Recording never verifies; verification is administrator-only and
+    idempotent; a linked prediction must belong to the SAME plant so
+    predicted-vs-actual always compares two honest, separate rows.
+    """
+
+    def setUp(self):
+        from apps.plants.models import ActualProductionRecord
+
+        self.RecordModel = ActualProductionRecord
+        self.admin = make_user("admin.production@example.com", "administrator")
+        self.manager = make_user(
+            "manager.production@example.com", "plant_manager"
+        )
+        self.citizen = make_user("citizen.production@example.com")
+        self.plant = make_plant("Production Plant A")
+        self.other_plant = make_plant("Production Plant B")
+
+    def _payload(self, **extra):
+        payload = {
+            "plant": self.plant.pk,
+            "produced_at": "2026-11-01",
+            "feedstock_kg": "100.00",
+            "oil_yield_kg": "45.500",
+            "provenance": "measured",
+        }
+        payload.update(extra)
+        return payload
+
+    def test_citizen_cannot_record_production(self):
+        self.client.force_authenticate(self.citizen)
+        response = self.client.post(
+            PRODUCTION_API, self._payload(), format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.RecordModel.objects.count(), 0)
+
+    def test_manager_records_actual_production_unverified(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            PRODUCTION_API, self._payload(), format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        body = response.json()
+        self.assertFalse(body["verified"])  # recording never verifies
+        self.assertIsNone(body["verified_at"])
+        self.assertEqual(body["recorded_by_email"], self.manager.email)
+        self.assertEqual(body["provenance"], "measured")
+
+    def test_one_record_per_plant_day(self):
+        self.client.force_authenticate(self.manager)
+        first = self.client.post(
+            PRODUCTION_API, self._payload(), format="json"
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        duplicate = self.client.post(
+            PRODUCTION_API, self._payload(), format="json"
+        )
+        self.assertEqual(duplicate.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.RecordModel.objects.count(), 1)
+
+    def test_linked_prediction_must_belong_to_same_plant(self):
+        prediction = FuelProductionPrediction.objects.create(
+            plant=self.other_plant,
+            predicted_oil_yield_kg=Decimal("40.000"),
+            model_version="xgb=test",
+            created_by=self.admin,
+        )
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            PRODUCTION_API,
+            self._payload(prediction=prediction.pk),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("prediction", response.json()["details"])
+        self.assertEqual(self.RecordModel.objects.count(), 0)
+
+    def test_verification_is_admin_only_and_idempotent(self):
+        self.client.force_authenticate(self.manager)
+        created = self.client.post(
+            PRODUCTION_API, self._payload(), format="json"
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        pk = created.json()["id"]
+
+        # A plant manager may RECORD but never VERIFY.
+        manager_verify = self.client.post(f"{PRODUCTION_API}{pk}/verify/")
+        self.assertEqual(
+            manager_verify.status_code, status.HTTP_403_FORBIDDEN
+        )
+        # Neither may a citizen.
+        self.client.force_authenticate(self.citizen)
+        citizen_verify = self.client.post(f"{PRODUCTION_API}{pk}/verify/")
+        self.assertEqual(
+            citizen_verify.status_code, status.HTTP_403_FORBIDDEN
+        )
+
+        self.client.force_authenticate(self.admin)
+        verified = self.client.post(f"{PRODUCTION_API}{pk}/verify/")
+        self.assertEqual(verified.status_code, status.HTTP_200_OK)
+        body = verified.json()
+        self.assertTrue(body["verified"])
+        self.assertEqual(body["record"]["verified_by_email"], self.admin.email)
+        first_stamp = body["verified_at"]
+        self.assertIsNotNone(first_stamp)
+
+        # Idempotent: a second verify returns the SAME stamp, no
+        # double verification rows.
+        again = self.client.post(f"{PRODUCTION_API}{pk}/verify/")
+        self.assertEqual(again.status_code, status.HTTP_200_OK)
+        self.assertEqual(again.json()["verified_at"], first_stamp)
+        self.assertEqual(
+            self.RecordModel.objects.filter(verified=True).count(), 1
+        )

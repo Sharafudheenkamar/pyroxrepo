@@ -4,9 +4,15 @@ from apps.predictions.views import (
     CarbonEstimateView,
     CarbonMethodologyApproveView,
     CarbonMethodologyListCreateView,
+    CarbonSavingsView,
     ForecastListCreateView,
+    FuelCompareView,
+    FuelPredictView,
+    FuelPredictionListView,
     ModelStatusView,
     PredictionsView,
+    TFTStatusView,
+    WasteForecastListCreateView,
 )
 
 app_name = "predictions"
@@ -23,9 +29,34 @@ urlpatterns = [
         name="model-status",
     ),
     path(
+        "system/tft-status/",
+        TFTStatusView.as_view(),
+        name="tft-status",
+    ),
+    path(
         "predictions/forecasts/",
         ForecastListCreateView.as_view(),
         name="forecast-list",
+    ),
+    path(
+        "predictions/waste-forecast/",
+        WasteForecastListCreateView.as_view(),
+        name="waste-forecast",
+    ),
+    path(
+        "predictions/fuel/",
+        FuelPredictView.as_view(),
+        name="fuel-predict",
+    ),
+    path(
+        "predictions/fuel/predictions/",
+        FuelPredictionListView.as_view(),
+        name="fuel-prediction-list",
+    ),
+    path(
+        "predictions/fuel/compare/",
+        FuelCompareView.as_view(),
+        name="fuel-compare",
     ),
     path(
         "carbon/methodologies/",
@@ -41,5 +72,10 @@ urlpatterns = [
         "carbon/estimates/",
         CarbonEstimateView.as_view(),
         name="carbon-estimate",
+    ),
+    path(
+        "carbon/savings/",
+        CarbonSavingsView.as_view(),
+        name="carbon-savings",
     ),
 ]

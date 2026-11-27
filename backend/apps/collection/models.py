@@ -37,22 +37,36 @@ class CollectionRequestStatus(models.TextChoices):
     """Request lifecycle states."""
 
     REQUESTED = "requested", "Requested"
+    ACCEPTED = "accepted", "Accepted"
     SCHEDULED = "scheduled", "Scheduled"
     ASSIGNED = "assigned", "Assigned"
     IN_PROGRESS = "in_progress", "In progress"
     COMPLETED = "completed", "Completed"
+    REJECTED = "rejected", "Rejected"
     CANCELLED = "cancelled", "Cancelled"
 
 
 #: Allowed transitions -- enforced by ``CollectionRequest.transition_to``.
+#: ``accepted``/``rejected`` (added 2026-11-20 for the plant request
+#: workflow, spec section 7): a plant ACCEPTs a pending request, then
+#: schedules it; REJECTED is terminal and lets the requester pick
+#: another recommended plant.
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     CollectionRequestStatus.REQUESTED: {
+        CollectionRequestStatus.ACCEPTED,
         CollectionRequestStatus.SCHEDULED,
         CollectionRequestStatus.ASSIGNED,
+        CollectionRequestStatus.REJECTED,
+        CollectionRequestStatus.CANCELLED,
+    },
+    CollectionRequestStatus.ACCEPTED: {
+        CollectionRequestStatus.SCHEDULED,
+        CollectionRequestStatus.REJECTED,
         CollectionRequestStatus.CANCELLED,
     },
     CollectionRequestStatus.SCHEDULED: {
         CollectionRequestStatus.ASSIGNED,
+        CollectionRequestStatus.REJECTED,
         CollectionRequestStatus.CANCELLED,
     },
     CollectionRequestStatus.ASSIGNED: {
@@ -63,6 +77,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
         CollectionRequestStatus.COMPLETED,
     },
     CollectionRequestStatus.COMPLETED: set(),
+    CollectionRequestStatus.REJECTED: set(),
     CollectionRequestStatus.CANCELLED: set(),
 }
 
@@ -119,6 +134,42 @@ class CollectionRequest(models.Model):
         null=True,
         blank=True,
         related_name="collection_requests",
+    )
+    # Spec section 7 (added 2026-11-20): a request created from the
+    # FAISS recommender is linked to the SELECTED plant and to the
+    # waste submission it came from. String references avoid an import
+    # cycle (plants.services already imports this module).
+    plant = models.ForeignKey(
+        "plants.Plant",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="incoming_requests",
+        help_text="Plant selected from the FAISS recommendation.",
+    )
+    submission = models.ForeignKey(
+        "waste.WasteSubmission",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="collection_requests",
+        help_text="Waste submission this request collects.",
+    )
+    is_demo_request = models.BooleanField(
+        default=False,
+        help_text=(
+            "True when the target plant is a demo plant -- an academic "
+            "demonstration only, never a real collection commitment."
+        ),
+    )
+    code = models.CharField(
+        max_length=16,
+        blank=True,
+        default="",
+        help_text=(
+            "Optional human-facing record code (sample locations use "
+            "S001-S020). Not unique -- real requests usually have none."
+        ),
     )
     note = models.TextField(blank=True)
     priority = models.CharField(
@@ -357,6 +408,14 @@ class ClusteringRun(models.Model):
         default="dbscan-haversine-v1",
         help_text="sklearn DBSCAN with metric='haversine' (radians).",
     )
+    source = models.CharField(
+        max_length=16,
+        default="all",
+        help_text=(
+            "Data scope of this run: all | sample (demo requests) | "
+            "real (non-demo requests)."
+        ),
+    )
     eps_m = models.DecimalField(max_digits=8, decimal_places=1)
     min_samples = models.PositiveSmallIntegerField()
     earth_radius_m = models.DecimalField(max_digits=10, decimal_places=1)
@@ -417,6 +476,43 @@ class Batch(models.Model):
 
     def __str__(self) -> str:  # pragma: no cover - admin convenience
         return f"Batch #{self.pk} cluster={self.cluster_index}"
+
+
+class ClusterAssignment(models.Model):
+    """Raw DBSCAN label of one request in one run (added 2026-11-20).
+
+    Persisted per eligible request -- including noise (`label = -1`) --
+    so the optimization dashboard can colour map markers and list noise
+    locations without re-running the algorithm. ``Batch`` keeps the
+    rolled-up cluster (noise has no batch, by design); this table keeps
+    the per-request truth of the LAST scope of the run.
+    """
+
+    run = models.ForeignKey(
+        ClusteringRun, on_delete=models.CASCADE, related_name="assignments"
+    )
+    request = models.ForeignKey(
+        CollectionRequest,
+        on_delete=models.CASCADE,
+        related_name="cluster_assignments",
+    )
+    label = models.IntegerField(
+        help_text="Raw DBSCAN label; -1 marks a noise/outlier point."
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["run", "label", "request"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "request"],
+                name="unique_assignment_per_run",
+            )
+        ]
+        indexes = [models.Index(fields=["run", "label"])]
+
+    def __str__(self) -> str:  # pragma: no cover - admin convenience
+        return f"Run {self.run_id} req {self.request_id} -> {self.label}"
 
 
 class Route(models.Model):

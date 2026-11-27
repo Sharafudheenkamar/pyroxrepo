@@ -200,7 +200,11 @@ def train(config: dict, dataset: Path, dataset_stats: dict | None) -> int:
             metadata["versions"][module] = "not_installed"
 
     for weight in ("best.pt", "last.pt"):
-        path = run_dir / weight
+        # Ultralytics writes weights into ``<run_dir>/weights/``, not the
+        # run directory itself. Checking the run directory directly made
+        # every successful run exit with "produced no weight files" and
+        # left ``artifacts`` empty even though best.pt/last.pt existed.
+        path = run_dir / "weights" / weight
         if path.is_file():
             metadata["artifacts"][weight] = {
                 "path": str(path),

@@ -16,63 +16,67 @@ env/
 .coverage
 htmlcov/
 .tox/
+myenv
 
-# Django
-backend/staticfiles/
-backend/media/*
-!backend/media/.gitkeep
-db.sqlite3
-*.sqlite3
+# # Django
+# backend/staticfiles/
+# backend/media/*
+# !backend/media/.gitkeep
+# db.sqlite3
+# *.sqlite3
 
-# Local development PostgreSQL cluster (see docs/DECISIONS.md D-014)
-infra/pgdata/
+# # Local development PostgreSQL cluster (see docs/DECISIONS.md D-014)
+# infra/pgdata/
 
-# Node / tooling (if ever introduced)
-node_modules/
+# # Node / tooling (if ever introduced)
+# node_modules/
 
-# Flutter / Dart
-mobile/.dart_tool/
-mobile/build/
-mobile/.flutter-plugins
-mobile/.flutter-plugins-dependencies
-mobile/.packages
-mobile/pubspec.lock
-*.iml
-.idea/
-.vscode/
+# # Flutter / Dart
+# mobile/.dart_tool/
+# mobile/build/
+# mobile/.flutter-plugins
+# mobile/.flutter-plugins-dependencies
+# mobile/.packages
+# mobile/pubspec.lock
+# *.iml
+# .idea/
+# .vscode/
 
-# Android
-mobile/android/.gradle/
-mobile/android/local.properties
-mobile/android/app/debug/
-mobile/android/app/profile/
-mobile/android/app/release/
+# # Android
+# mobile/android/.gradle/
+# mobile/android/local.properties
+# mobile/android/app/debug/
+# mobile/android/app/profile/
+# mobile/android/app/release/
 
-# ML artifacts and datasets (never commit large binaries or weights)
-ml/datasets/*
-!ml/datasets/.gitkeep
-ml/artifacts/*
-!ml/artifacts/.gitkeep
-ml/reports/*
-!ml/reports/.gitkeep
-*.pt
-*.onnx
-*.joblib
-*.pkl
-*.h5
-*.tflite
+# # ML artifacts and datasets (never commit large binaries or weights)
+# ml/datasets/*
+# !ml/datasets/.gitkeep
+# ml/artifacts/*
+# !ml/artifacts/.gitkeep
+# ml/reports/*
+# !ml/reports/.gitkeep
+# # FAISS index (derived artifact -- rebuilt from the database)
+# backend/artifacts/
+# *.pt
+# *.onnx
+# *.joblib
+# *.pkl
+# *.h5
+# *.tflite
+# *.faiss
 
-# Model caches
-.cache/
-runs/
+# # Model caches
+# .cache/
+# runs/
 
-# Logs
-*.log
-logs/
+# # Logs
+# *.log
+# logs/
 
-# OS
-Thumbs.db
-.DS_Store
+# # OS
+# Thumbs.db
+# .DS_Store
 
-# Session scratch
-.tmp/
+# # Session scratch
+# .tmp/

@@ -4,13 +4,15 @@ The form only collects credentials; WHO may use the dashboard is decided
 after authentication in ``views.dashboard_required`` /
 ``views.admin_required`` (the backend is the security boundary).
 """
+from decimal import Decimal
+
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.collection.models import CollectionRequestStatus, Vehicle
+from apps.collection.models import CollectionRequestStatus
 from apps.plants.models import CapacitySnapshot, Plant
 from apps.waste.models import ReportStatus, WasteCategory
 
@@ -171,12 +173,6 @@ class RoutePlanForm(forms.Form):
         label="Service date",
         widget=forms.DateInput(attrs={"type": "date"}),
     )
-    vehicle = forms.ModelChoiceField(
-        label="Vehicle",
-        queryset=Vehicle.objects.filter(active=True).order_by("plate_number"),
-        required=False,
-        empty_label="No vehicle (no capacity check)",
-    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -187,10 +183,45 @@ class RoutePlanForm(forms.Form):
 class PlantForm(forms.ModelForm):
     """Administrator create/edit form for a plant profile.
 
-    Field validation (coordinate ranges, nameplate minimum, unique
-    name) comes from the model, so a plant saved here is identical to
-    one saved through ``POST /api/v1/plants/``.
+    Registration (``registration=True``) collects the minimum details:
+    name, location, accepted plastic types, minimum waste quantity,
+    maximum processing capacity, available capacity (recorded as the
+    plant's first capacity snapshot with ``user_entered`` provenance),
+    maximum contamination allowed and collection radius. Availability
+    and accepted materials only exist on registration -- afterwards they
+    are managed on their own pages (capacity snapshots / materials).
+
+    Field validation (coordinate ranges, minimums, unique name) comes
+    from the model, so a plant saved here is identical to one saved
+    through ``POST /api/v1/plants/``.
     """
+
+    accepted_materials = forms.ModelMultipleChoiceField(
+        label="Accepted plastic types",
+        queryset=WasteCategory.objects.all().order_by("name"),
+        # Slugs, not PKs -- the API (PlantAcceptedMaterialSerializer)
+        # identifies categories by slug, so both surfaces agree.
+        to_field_name="slug",
+        widget=forms.CheckboxSelectMultiple(
+            attrs={"class": "materials-grid"}
+        ),
+        help_text=(
+            "Tick every material this plant accepts (e.g. HDPE, PP, "
+            "LDPE). Unticked categories stay unspecified -- the "
+            "recommender never assumes acceptance."
+        ),
+    )
+    available_kg = forms.DecimalField(
+        label="Available capacity (kg/day)",
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        help_text=(
+            "Remaining intake capacity today (e.g. 300). Saved as the "
+            "plant's first capacity snapshot with provenance "
+            "user_entered."
+        ),
+    )
 
     class Meta:
         model = Plant
@@ -199,16 +230,36 @@ class PlantForm(forms.ModelForm):
             "latitude",
             "longitude",
             "address",
+            "min_waste_kg",
+            "daily_capacity_kg",
+            "max_contamination_percent",
+            "collection_radius_km",
             "contact_email",
             "contact_phone",
             "operating_status",
-            "daily_capacity_kg",
             "receiving_constraints",
         ]
+        labels = {
+            "address": "Plant location",
+            "daily_capacity_kg": "Maximum processing capacity (kg/day)",
+            "min_waste_kg": "Minimum waste quantity (kg)",
+            "max_contamination_percent": "Maximum contamination allowed (%)",
+            "collection_radius_km": "Collection radius (km)",
+        }
+        help_texts = {
+            "address": "City / district / state, e.g. Kozhikode, Kerala.",
+            "latitude": "Decimal degrees -- used to calculate distance.",
+            "longitude": "Decimal degrees -- used to calculate distance.",
+        }
         widgets = {
             "latitude": forms.NumberInput(attrs={"step": "any"}),
             "longitude": forms.NumberInput(attrs={"step": "any"}),
             "daily_capacity_kg": forms.NumberInput(attrs={"step": "0.01"}),
+            "min_waste_kg": forms.NumberInput(attrs={"step": "0.01"}),
+            "max_contamination_percent": forms.NumberInput(
+                attrs={"step": "0.01"}
+            ),
+            "collection_radius_km": forms.NumberInput(attrs={"step": "0.1"}),
             "receiving_constraints": forms.Textarea(
                 attrs={
                     "rows": 3,
@@ -219,6 +270,44 @@ class PlantForm(forms.ModelForm):
                 }
             ),
         }
+
+    def __init__(self, *args, registration: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.registration = registration
+        if registration:
+            self.fields["accepted_materials"].required = True
+            self.fields["available_kg"].required = True
+        else:
+            # Availability and accepted materials are registered once,
+            # then edited on their own pages (snapshots / materials).
+            self.fields.pop("available_kg", None)
+            self.fields.pop("accepted_materials", None)
+        # The minimum registration details are required in the form even
+        # though the model columns stay nullable (existing rows and API
+        # payloads created before 2026-11-20 remain valid).
+        for name in (
+            "address",
+            "min_waste_kg",
+            "daily_capacity_kg",
+            "max_contamination_percent",
+            "collection_radius_km",
+        ):
+            self.fields[name].required = True
+
+    def clean(self):
+        cleaned = super().clean()
+        available = cleaned.get("available_kg")
+        daily = cleaned.get("daily_capacity_kg")
+        if available is not None and daily is not None and available > daily:
+            raise ValidationError(
+                {
+                    "available_kg": (
+                        "Available capacity cannot exceed the maximum "
+                        "processing capacity."
+                    )
+                }
+            )
+        return cleaned
 
 
 class CapacitySnapshotForm(forms.ModelForm):

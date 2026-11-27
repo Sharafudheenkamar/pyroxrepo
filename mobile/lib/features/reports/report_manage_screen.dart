@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/widgets/app_drawer.dart';
 import '../../core/widgets/state_views.dart';
 import 'report_models.dart';
 import 'reports_controller.dart';
@@ -52,6 +53,7 @@ class ReportManageScreen extends ConsumerWidget {
     final theme = Theme.of(context);
 
     return Scaffold(
+      drawer: const AppDrawer(),
       appBar: AppBar(
         title: const Text('Report review'),
         actions: [

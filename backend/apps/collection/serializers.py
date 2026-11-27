@@ -13,6 +13,8 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from apps.accounts.models import User
 from apps.core.fields import RoundedDecimalField
+from apps.plants.models import Plant
+from apps.waste.models import WasteSubmission
 
 from .models import (
     Assignment,
@@ -89,6 +91,8 @@ class CollectionRequestSerializer(serializers.ModelSerializer):
     routable = serializers.BooleanField(read_only=True)
     estimated_weight_provenance = serializers.SerializerMethodField()
     active_collector = serializers.SerializerMethodField()
+    plant_name = serializers.SerializerMethodField()
+    submission_code = serializers.SerializerMethodField()
 
     class Meta:
         model = CollectionRequest
@@ -96,6 +100,11 @@ class CollectionRequestSerializer(serializers.ModelSerializer):
             "id",
             "requested_by",
             "waste_report",
+            "plant",
+            "plant_name",
+            "submission",
+            "submission_code",
+            "is_demo_request",
             "note",
             "priority",
             "status",
@@ -119,12 +128,23 @@ class CollectionRequestSerializer(serializers.ModelSerializer):
             "requested_by",
             "status",
             "batch",
+            "plant",
+            "submission",
+            "is_demo_request",
             "created_at",
             "updated_at",
         ]
 
     def get_estimated_weight_provenance(self, obj) -> str | None:
         return "user_entered_estimate" if obj.estimated_weight_kg else None
+
+    def get_plant_name(self, obj) -> str | None:
+        return obj.plant.name if obj.plant_id else None
+
+    def get_submission_code(self, obj) -> str | None:
+        if obj.submission_id is None:
+            return None
+        return obj.submission.code or str(obj.submission_id)
 
     def get_active_collector(self, obj) -> dict | None:
         assignment = (
@@ -182,12 +202,26 @@ class CollectionRequestCreateSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    # Spec section 7 (2026-11-20): link the request to the plant chosen
+    # from the FAISS recommendation and to the waste submission.
+    plant = serializers.PrimaryKeyRelatedField(
+        queryset=Plant.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    submission = serializers.PrimaryKeyRelatedField(
+        queryset=WasteSubmission.objects.all(),
+        required=False,
+        allow_null=True,
+    )
 
     class Meta:
         model = CollectionRequest
         fields = [
             "id",
             "waste_report",
+            "plant",
+            "submission",
             "note",
             "priority",
             "location_consent",
@@ -216,6 +250,71 @@ class CollectionRequestCreateSerializer(serializers.ModelSerializer):
                     }
                 }
             )
+        submission = attrs.get("submission")
+        if submission is not None:
+            staff = (
+                instance.requested_by.is_administrator
+                or instance.requested_by.is_collector
+                or instance.requested_by.is_plant_manager
+            )
+            if submission.created_by_id != instance.requested_by.id and not staff:
+                raise DRFValidationError(
+                    {
+                        "submission": {
+                            "code": "not_owner",
+                            "message": (
+                                "You may only link your own submission."
+                            ),
+                        }
+                    }
+                )
+            # Duplicate prevention (spec section 7): one live request
+            # per submission; rejected/cancelled attempts may be retried
+            # on another plant.
+            live = CollectionRequest.objects.filter(
+                submission=submission
+            ).exclude(
+                status__in=[
+                    CollectionRequestStatus.REJECTED,
+                    CollectionRequestStatus.CANCELLED,
+                ]
+            )
+            if live.exists():
+                raise DRFValidationError(
+                    {
+                        "submission": {
+                            "code": "duplicate_request",
+                            "message": (
+                                "A collection request already exists for "
+                                f"this submission (request #{live.first().pk}, "
+                                f"status '{live.first().status}'). Rejected "
+                                "or cancelled requests may be retried."
+                            ),
+                        }
+                    }
+                )
+            # Convenience defaults sourced FROM the submission (its
+            # quantities are user-entered; the weight stays an estimate).
+            if attrs.get("estimated_weight_kg") is None:
+                attrs["estimated_weight_kg"] = submission.total_kg
+                instance.estimated_weight_kg = submission.total_kg
+            if (
+                attrs.get("latitude") is None
+                and submission.latitude is not None
+                and submission.longitude is not None
+            ):
+                # The submission coordinates exist precisely for
+                # collection; linking them carries consent implicitly
+                # (the same user entered them for pickup).
+                attrs["latitude"] = submission.latitude
+                attrs["longitude"] = submission.longitude
+                attrs["location_consent"] = True
+                instance.latitude = submission.latitude
+                instance.longitude = submission.longitude
+                instance.location_consent = True
+            plant = attrs.get("plant")
+            attrs["is_demo_request"] = bool(plant and plant.is_demo)
+            instance.is_demo_request = attrs["is_demo_request"]
         try:
             # Enforces the consent/range rules from the model layer so
             # the API and the admin backstop share ONE rule set.
@@ -245,6 +344,23 @@ class TransitionSerializer(serializers.Serializer):
         choices=CollectionRequestStatus.choices
     )
     note = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class PlantActionSerializer(serializers.Serializer):
+    """Plant-side action on a linked request (spec section 7).
+
+    Maps onto the state machine: accept -> ``accepted``, reject ->
+    ``rejected``, schedule -> ``scheduled``, complete -> ``completed``
+    (via ``in_progress`` when needed; both transitions append their own
+    immutable StatusEvent).
+    """
+
+    action = serializers.ChoiceField(
+        choices=["accept", "reject", "schedule", "complete"]
+    )
+    note = serializers.CharField(
+        required=False, allow_blank=True, default=""
+    )
 
 
 class AssignSerializer(serializers.Serializer):

@@ -7,10 +7,11 @@
 {% block content %}
 <div class="page-head">
   <h1>{% if plant %}Edit {{ plant.name }}{% else %}Register a plant{% endif %}</h1>
-  <p class="muted">Administrator-only. Nameplate capacity
-     (daily_capacity_kg) is a reference figure &mdash; current
-     availability always comes from a capacity snapshot with its own
-     provenance.</p>
+  <p class="muted">Administrator-only. Minimum details: location,
+     accepted plastic types, minimum waste quantity, maximum
+     processing capacity, available capacity (recorded as the first
+     capacity snapshot with its own provenance), maximum
+     contamination and collection radius.</p>
 </div>
 
 <section class="card">

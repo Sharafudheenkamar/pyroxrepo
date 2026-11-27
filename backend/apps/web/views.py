@@ -24,6 +24,7 @@ grants access to these HTML pages only, never to ``/api/v1/``.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from functools import wraps
 
 from django.contrib import messages
@@ -36,6 +37,7 @@ from django.db.models import Count, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import (
@@ -52,22 +54,42 @@ from apps.collection.models import (
     CollectionRequest,
     CollectionRequestStatus,
     Route,
+    StatusEvent,
 )
 from apps.collection.routing import plan_route, reorder_route
+from apps.collection.serializers import (
+    CollectionRequestCreateSerializer,
+    CollectionRequestSerializer,
+)
 from apps.collection.services import assign_request, maybe_complete_route
 from apps.credits.models import EcoCreditRule
 from apps.credits.services import approve_rule
+from apps.plants.faiss_service import (
+    index_status as faiss_index_status,
+)
+from apps.plants.faiss_service import (
+    recommend as faiss_recommend,
+)
+from apps.plants.faiss_service import (
+    recommend_for_submission as faiss_recommend_submission,
+)
 from apps.plants.models import (
+    CapacityProvenance,
+    CapacitySnapshot,
     Plant,
     PlantAcceptedMaterial,
+    PlantApprovalStatus,
     PlantOperatingStatus,
 )
 from apps.waste.models import (
+    PLASTIC_SLUGS,
     REPORT_STATUS_TRANSITIONS,
     ReportStatus,
     WasteCategory,
     WasteReport,
+    WasteSubmission,
 )
+from apps.waste.serializers import WasteSubmissionCreateSerializer
 
 from .forms import (
     CapacitySnapshotForm,
@@ -372,6 +394,120 @@ def logout_view(request: HttpRequest) -> HttpResponse:
 
 
 # --------------------------------------------------------------------------
+# Password reset (Phase D): the emailed link lands on these two pages.
+# The API under /api/v1/ shares the same token generator, so a link
+# requested from the app opens here and vice versa.
+# --------------------------------------------------------------------------
+from django.contrib.auth.tokens import default_token_generator  # noqa: E402
+from django.core.mail import send_mail  # noqa: E402
+from django.utils.encoding import force_bytes  # noqa: E402
+from django.utils.http import (  # noqa: E402
+    urlsafe_base64_decode,
+    urlsafe_base64_encode,
+)
+
+_RESET_GENERIC_MESSAGE = (
+    "If that address has an account, a reset link has been sent."
+)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def password_reset_request(request: HttpRequest) -> HttpResponse:
+    """GET renders the email form; POST sends the link (generic answer)."""
+    error = None
+    if request.method == "POST":
+        email = str(request.POST.get("email", "")).strip()
+        user = User.objects.filter(email__iexact=email).first() if email else None
+        if user is not None:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            reset_url = request.build_absolute_uri(
+                reverse(
+                    "web:password-reset-confirm",
+                    args=[uid, token],
+                )
+            )
+            send_mail(
+                subject="PyroX password reset",
+                message=(
+                    "Someone asked to reset the password for this PyroX "
+                    "account. If it was you, open this link to choose a "
+                    f"new one:\n\n{reset_url}\n\nIf it was not you, ignore "
+                    "this message -- the password stays unchanged."
+                ),
+                from_email=None,
+                recipient_list=[user.email],
+                fail_silently=False,
+            )
+        messages.success(request, _RESET_GENERIC_MESSAGE)
+        return redirect("web:password-reset-request")
+    return render(request, "web/password_reset.html", {"error": error})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def password_reset_confirm(
+    request: HttpRequest, uidb64: str, token: str
+) -> HttpResponse:
+    """GET renders the new-password form; POST applies it."""
+    user = None
+    link_valid = False
+    try:
+        user_pk = urlsafe_base64_decode(uidb64).decode()
+        candidate = User.objects.get(pk=user_pk)
+        link_valid = default_token_generator.check_token(candidate, token)
+        if link_valid:
+            user = candidate
+    except (ValueError, TypeError, UnicodeDecodeError, User.DoesNotExist):
+        link_valid = False
+
+    if request.method == "POST":
+        if user is None:
+            messages.error(
+                request,
+                "This reset link has expired or was already used. "
+                "Request a new one.",
+            )
+            return redirect("web:password-reset-request")
+        password1 = str(request.POST.get("password1", ""))
+        password2 = str(request.POST.get("password2", ""))
+        if not password1 or password1 != password2:
+            messages.error(request, "Both password fields are required and must match.")
+            return render(
+                request,
+                "web/password_reset_confirm.html",
+                {"link_valid": True, "error": None},
+            )
+        try:
+            from django.contrib.auth.password_validation import validate_password
+
+            validate_password(password1, user=user)
+        except DjangoValidationError as exc:
+            return render(
+                request,
+                "web/password_reset_confirm.html",
+                {"link_valid": True, "error": " ".join(exc.messages)},
+            )
+        user.set_password(password1)
+        user.save(update_fields=["password"])
+        # A changed password must end every old session (Phase D).
+        from apps.accounts.views import _revoke_all_refresh_tokens
+
+        _revoke_all_refresh_tokens(user)
+        messages.success(
+            request, "Password reset. Sign in with your new password."
+        )
+        return redirect("web:login")
+
+    return render(
+        request,
+        "web/password_reset_confirm.html",
+        {"link_valid": link_valid, "error": None},
+    )
+
+
+# --------------------------------------------------------------------------
 # Pages (every one guarded independently -- links are not security)
 # --------------------------------------------------------------------------
 @dashboard_required
@@ -440,6 +576,281 @@ def plants(request: HttpRequest) -> HttpResponse:
         "web/plants.html",
         {"rows": rows, "stats": _plant_stats()},
     )
+
+
+@admin_required
+@require_POST
+def plant_approval(request: HttpRequest, pk: int) -> HttpResponse:
+    """Admin approve/reject of a plant registration (spec section 9).
+
+    Only approved plants enter the FAISS index; the index rebuilds on
+    the next search (content hash), so no manual step is needed.
+    """
+    plant = get_object_or_404(Plant, pk=pk)
+    target = request.POST.get("approval_status")
+    if target not in {
+        PlantApprovalStatus.APPROVED,
+        PlantApprovalStatus.REJECTED,
+    }:
+        messages.error(request, "Unknown approval target.")
+        return redirect("web:plants")
+    plant.approval_status = target
+    plant.save(update_fields=["approval_status", "updated_at"])
+    messages.success(
+        request, f"Plant '{plant.name}' marked {target}."
+    )
+    return redirect("web:plants")
+
+
+@dashboard_required
+@require_GET
+def plant_requests(request: HttpRequest, pk: int) -> HttpResponse:
+    """Plant dashboard (spec section 8): profile, accepted plastics,
+    available capacity and incoming requests grouped by status."""
+    plant = get_object_or_404(Plant, pk=pk)
+    materials = list(
+        plant.accepted_materials.select_related("category")
+    )
+    incoming = list(
+        plant.incoming_requests.select_related(
+            "requested_by", "submission"
+        ).order_by("-created_at")
+    )
+    groups = [
+        {
+            "status": status,
+            "label": label,
+            "rows": [r for r in incoming if r.status == status],
+        }
+        for status, label in CollectionRequestStatus.choices
+    ]
+    return render(
+        request,
+        "web/plant_requests.html",
+        {
+            "plant": plant,
+            "materials": materials,
+            "latest": plant.latest_capacity_snapshot(),
+            "incoming": incoming,
+            "groups": groups,
+        },
+    )
+
+
+# --- FAISS demonstration page (spec section 11) --------------------------
+def _manual_payload(post) -> dict:
+    """Manual composition fields -> WasteSubmissionCreateSerializer data."""
+    payload: dict = {
+        "location_text": post.get("location_text", "").strip(),
+        "description": post.get("description", "").strip(),
+        "collection_required": post.get("collection_required") == "true",
+        "prefill_source": "manual",
+        "contamination_percent": post.get("contamination_percent") or "0",
+    }
+    for slug in PLASTIC_SLUGS:
+        raw = (post.get(f"{slug}_kg") or "0").strip() or "0"
+        payload[f"{slug}_kg"] = raw
+    lat = (post.get("latitude") or "").strip()
+    lon = (post.get("longitude") or "").strip()
+    if lat:
+        payload["latitude"] = lat
+    if lon:
+        payload["longitude"] = lon
+    return payload
+
+
+def _manual_values(post) -> dict:
+    """Repopulate the manual inputs after a POST round-trip."""
+    values = {
+        slug: post.get(f"{slug}_kg") or "" for slug in PLASTIC_SLUGS
+    }
+    values.update(
+        {
+            "location_text": post.get("location_text", ""),
+            "description": post.get("description", ""),
+            "contamination_percent": post.get(
+                "contamination_percent", ""
+            ),
+            "latitude": post.get("latitude", ""),
+            "longitude": post.get("longitude", ""),
+            "collection_required": (
+                post.get("collection_required") == "true"
+            ),
+        }
+    )
+    return values
+
+
+@dashboard_required
+@require_http_methods(["GET", "POST"])
+def faiss_demo(request: HttpRequest) -> HttpResponse:
+    """Academic FAISS demonstration page (spec section 11).
+
+    GET shows the waste input form and the live index status. POST
+    either RUNS the recommendation (6-step trace, all values read from
+    the real implementation) or CREATES a collection request for a
+    selected recommended plant (linking the submission; demo plants
+    get an explicit academic-demonstration notice).
+    """
+    context: dict = {
+        "submissions": list(
+            WasteSubmission.objects.select_related("created_by").order_by(
+                "code", "-created_at"
+            )
+        ),
+        "index": faiss_index_status(),
+        "plastic_slugs": PLASTIC_SLUGS,
+    }
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        submission_id = (request.POST.get("submission") or "").strip()
+        stored = (
+            WasteSubmission.objects.filter(pk=submission_id).first()
+            if submission_id
+            else None
+        )
+
+        if action == "run":
+            try:
+                if stored is not None:
+                    trace = faiss_recommend_submission(stored, top_n=3)
+                    context["selected_submission"] = stored.pk
+                else:
+                    composition = {
+                        slug: Decimal(
+                            request.POST.get(f"{slug}_kg") or "0"
+                        )
+                        for slug in PLASTIC_SLUGS
+                    }
+                    total = sum(composition.values(), Decimal("0"))
+                    if total <= 0:
+                        raise ValueError(
+                            "Select a stored submission or enter at "
+                            "least one quantity above zero."
+                        )
+                    lat_raw = (
+                        request.POST.get("latitude") or ""
+                    ).strip()
+                    lon_raw = (
+                        request.POST.get("longitude") or ""
+                    ).strip()
+                    if bool(lat_raw) != bool(lon_raw):
+                        raise ValueError(
+                            "latitude and longitude must be given "
+                            "together."
+                        )
+                    trace = faiss_recommend(
+                        composition=composition,
+                        total_kg=total,
+                        contamination_percent=Decimal(
+                            request.POST.get("contamination_percent")
+                            or "0"
+                        ),
+                        latitude=Decimal(lat_raw) if lat_raw else None,
+                        longitude=Decimal(lon_raw) if lon_raw else None,
+                        location_text=request.POST.get(
+                            "location_text", ""
+                        ).strip(),
+                        collection_required=(
+                            request.POST.get("collection_required")
+                            == "true"
+                        ),
+                        top_n=3,
+                    )
+                context["trace"] = trace
+            except (ValueError, DjangoValidationError) as exc:
+                messages.error(request, str(exc))
+
+        elif action == "request":
+            plant_id = (request.POST.get("plant_id") or "").strip()
+            if not plant_id:
+                messages.error(
+                    request,
+                    "Select one of the recommended plants first "
+                    "(run the recommendation).",
+                )
+            else:
+                payload = {"plant": int(plant_id), "note": (
+                    "Created from the FAISS demonstration page."
+                )}
+                if stored is not None:
+                    payload["submission"] = stored.pk
+                else:
+                    # Manual flow: persist the submission first so the
+                    # request links to it (duplicate rules apply).
+                    sub_serializer = WasteSubmissionCreateSerializer(
+                        data=_manual_payload(request.POST),
+                        context={"request": request},
+                    )
+                    if not sub_serializer.is_valid():
+                        messages.error(
+                            request,
+                            "Submission not saved: "
+                            + "; ".join(
+                                f"{k}: {'; '.join(map(str, v))}"
+                                for k, v in sub_serializer.errors.items()
+                            ),
+                        )
+                        sub_serializer = None
+                    if sub_serializer is not None:
+                        new_sub = sub_serializer.save()
+                        payload["submission"] = new_sub.pk
+                        stored = new_sub
+                if "submission" in payload:
+                    serializer = CollectionRequestCreateSerializer(
+                        data=payload, context={"request": request}
+                    )
+                    if serializer.is_valid():
+                        instance = serializer.save(
+                            requested_by=request.user
+                        )
+                        StatusEvent.objects.create(
+                            request=instance,
+                            from_status=None,
+                            to_status=instance.status,
+                            actor=request.user,
+                            note="request created (FAISS demo page)",
+                        )
+                        context["created_request"] = instance
+                        messages.success(
+                            request,
+                            f"Collection request #{instance.pk} created "
+                            f"with status '{instance.get_status_display()}'.",
+                        )
+                    else:
+                        messages.error(
+                            request,
+                            "; ".join(
+                                f"{k}: {'; '.join(map(str, v))}"
+                                for k, v in serializer.errors.items()
+                            ),
+                        )
+                if stored is not None:
+                    context["trace"] = faiss_recommend_submission(
+                        stored, top_n=3
+                    )
+                    context["selected_submission"] = stored.pk
+
+        context["index"] = faiss_index_status()
+
+    context["form_values"] = _manual_values(request.POST) if (
+        request.method == "POST"
+    ) else {slug: "" for slug in PLASTIC_SLUGS}
+    if request.method == "POST":
+        context["form_values"].setdefault("location_text", "")
+        context["form_values"].setdefault("description", "")
+        context["form_values"].setdefault("contamination_percent", "")
+        context["form_values"].setdefault("latitude", "")
+        context["form_values"].setdefault("longitude", "")
+        context["form_values"].setdefault("collection_required", False)
+    # One row per plastic so the template can render the inputs (a
+    # template cannot index a dict by a loop variable).
+    context["form_rows"] = [
+        {"slug": slug, "value": context["form_values"].get(slug, "")}
+        for slug in PLASTIC_SLUGS
+    ]
+    return render(request, "web/faiss_demo.html", context)
 
 
 @dashboard_required
@@ -789,7 +1200,6 @@ def routes(request: HttpRequest) -> HttpResponse:
                 collector=form.cleaned_data["collector"],
                 service_date=form.cleaned_data["service_date"],
                 created_by=request.user,
-                vehicle=form.cleaned_data.get("vehicle") or None,
             )
         except DjangoValidationError as exc:
             _flash_validation(request, exc, "Route not planned.")
@@ -927,16 +1337,41 @@ def _handle_route_reorder_post(
 @admin_required
 @require_http_methods(["GET", "POST"])
 def plant_new(request: HttpRequest) -> HttpResponse:
-    """Administrator-only plant creation (same rules as the API)."""
+    """Administrator-only plant creation (same rules as the API).
+
+    Registration records the minimum details (2026-11-20): the chosen
+    accepted plastic types become explicit ``PlantAcceptedMaterial``
+    rows and the entered available capacity becomes the plant's FIRST
+    ``CapacitySnapshot`` with ``user_entered`` provenance and the
+    submitting user as ``recorded_by`` -- availability is never stored
+    as a bare number on the profile.
+    """
     if request.method == "POST":
-        form = PlantForm(request.POST)
+        form = PlantForm(request.POST, registration=True)
         if form.is_valid():
             plant = form.save()
+            for category in form.cleaned_data["accepted_materials"]:
+                PlantAcceptedMaterial.objects.create(
+                    plant=plant,
+                    category=category,
+                    is_accepted=True,
+                )
+            available = form.cleaned_data["available_kg"]
+            if available is not None:
+                CapacitySnapshot.objects.create(
+                    plant=plant,
+                    snapshot_date=timezone.localdate(),
+                    available_kg=available,
+                    total_kg=plant.daily_capacity_kg,
+                    provenance=CapacityProvenance.USER_ENTERED,
+                    recorded_by=request.user,
+                    note="Initial availability recorded at registration.",
+                )
             messages.success(request, f"Plant '{plant.name}' created.")
             return redirect("web:plants")
         messages.error(request, "Plant not created. Fix the errors below.")
     else:
-        form = PlantForm()
+        form = PlantForm(registration=True)
     return render(
         request, "web/plant_form.html", {"form": form, "plant": None}
     )

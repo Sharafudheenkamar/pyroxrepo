@@ -135,6 +135,11 @@ class XGBFuelAdapter:
             "model_version": None,
             "trained_at": None,
             "training_rows": None,
+            "data_source": None,
+            "is_synthetic": None,
+            "validation_metrics": None,
+            "test_metrics": None,
+            "metrics_scope": None,
             "disclaimer": DISCLAIMER,
         }
         loaded = self._load()  # sets _load_error on failure
@@ -157,6 +162,16 @@ class XGBFuelAdapter:
             }
         metadata = loaded["metadata"]
         training_rows = int(metadata.get("training_rows") or 0)
+        tuning = metadata.get("tuning") if isinstance(
+            metadata.get("tuning"), dict
+        ) else {}
+        # Recorded by the training run; validation metrics live under
+        # "tuning" in run_metadata.json (top-level tolerated too).
+        validation_metrics = tuning.get(
+            "validation_metrics"
+        ) or metadata.get("validation_metrics")
+        test_metrics = metadata.get("test_metrics")
+        metrics_scope = metadata.get("metrics_scope")
         base["units"] = metadata.get("units")
         base["assumptions"] = metadata.get("assumptions")
         if training_rows < self.min_training_rows:
@@ -171,6 +186,9 @@ class XGBFuelAdapter:
                 "model_version": metadata.get("model_version"),
                 "trained_at": metadata.get("trained_at"),
                 "training_rows": training_rows,
+                "validation_metrics": validation_metrics,
+                "test_metrics": test_metrics,
+                "metrics_scope": metrics_scope,
             }
         return {
             **base,
@@ -179,6 +197,14 @@ class XGBFuelAdapter:
             "model_version": metadata.get("model_version"),
             "trained_at": metadata.get("trained_at"),
             "training_rows": training_rows,
+            "data_source": metadata.get("data_source"),
+            "is_synthetic": metadata.get("is_synthetic"),
+            # Real recorded evaluation metrics from the training run --
+            # served verbatim from run_metadata.json, never recomputed
+            # or invented here.
+            "validation_metrics": validation_metrics,
+            "test_metrics": test_metrics,
+            "metrics_scope": metrics_scope,
         }
 
     # --- prediction (gated) -------------------------------------------
@@ -231,6 +257,64 @@ def _feature_order(metadata: dict[str, Any]) -> list[str]:
     if isinstance(order, list) and order:
         return [str(column) for column in order]
     return []
+
+
+class FuelPredictor:
+    """Joblib-loadable artifact wrapper (training <-> serving contract).
+
+    The serving adapter calls ``predict`` with ONE raw row in
+    ``feature_columns`` order (``[[...]]``, numbers and category
+    strings mixed). sklearn pipelines need typed columns, so this
+    wrapper coerces each value to the configured dtype and builds a
+    DataFrame with the exact training column names before delegating
+    to the fitted pipeline. Training (``ml/scripts/train_xgboost.py``)
+    saves an instance of this class as ``model.joblib`` so both sides
+    can never drift apart.
+
+    Lives here (not in the script) so unpickling works from Django and
+    from standalone scripts alike: both import ``ai.xgb_adapter``.
+    """
+
+    def __init__(self, pipeline: Any, feature_columns: list[str],
+                 numeric_columns: list[str]) -> None:
+        self.pipeline = pipeline
+        self.feature_columns = list(feature_columns)
+        self.numeric_columns = set(numeric_columns)
+
+    def _to_frame(self, rows: Any) -> Any:
+        import pandas as pd
+
+        if isinstance(rows, pd.DataFrame):
+            frame = rows.reindex(columns=self.feature_columns).copy()
+            for column in self.numeric_columns:
+                frame[column] = pd.to_numeric(
+                    frame[column], errors="coerce"
+                )
+            return frame
+        if isinstance(rows, dict):
+            rows = [rows]
+        records = []
+        for row in rows:
+            if isinstance(row, dict):
+                raw = row
+            else:
+                raw = dict(zip(self.feature_columns, row))
+            record = {}
+            for column in self.feature_columns:
+                value = raw.get(column, 0)
+                if column in self.numeric_columns:
+                    try:
+                        value = float(value)
+                    except (TypeError, ValueError):
+                        value = float("nan")
+                else:
+                    value = "" if value is None else str(value)
+                record[column] = value
+            records.append(record)
+        return pd.DataFrame(records, columns=self.feature_columns)
+
+    def predict(self, rows: Any):
+        return self.pipeline.predict(self._to_frame(rows))
 
 
 def get_adapter() -> XGBFuelAdapter:

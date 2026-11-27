@@ -1,0 +1,81 @@
+from django.urls import path
+
+from .views import (
+    DbscanLatestView,
+    DbscanRunView,
+    DrlTrainView,
+    GraphBuildView,
+    GraphLatestView,
+    GnnLatestView,
+    GnnPredictView,
+    GnnTrainView,
+    LocationsView,
+    PlantCheckView,
+    ResultsView,
+    RouteOptimizeView,
+)
+
+app_name = "optimization"
+
+urlpatterns = [
+    path(
+        "optimization/locations/",
+        LocationsView.as_view(),
+        name="optimization-locations",
+    ),
+    path(
+        "optimization/dbscan/run/",
+        DbscanRunView.as_view(),
+        name="optimization-dbscan-run",
+    ),
+    path(
+        "optimization/dbscan/latest/",
+        DbscanLatestView.as_view(),
+        name="optimization-dbscan-latest",
+    ),
+    path(
+        "optimization/graph/build/",
+        GraphBuildView.as_view(),
+        name="optimization-graph-build",
+    ),
+    path(
+        "optimization/graph/latest/",
+        GraphLatestView.as_view(),
+        name="optimization-graph-latest",
+    ),
+    path(
+        "optimization/gnn/train/",
+        GnnTrainView.as_view(),
+        name="optimization-gnn-train",
+    ),
+    path(
+        "optimization/gnn/predict/",
+        GnnPredictView.as_view(),
+        name="optimization-gnn-predict",
+    ),
+    path(
+        "optimization/gnn/latest/",
+        GnnLatestView.as_view(),
+        name="optimization-gnn-latest",
+    ),
+    path(
+        "optimization/drl/train/",
+        DrlTrainView.as_view(),
+        name="optimization-drl-train",
+    ),
+    path(
+        "optimization/route/optimize/",
+        RouteOptimizeView.as_view(),
+        name="optimization-route-optimize",
+    ),
+    path(
+        "optimization/plant-check/",
+        PlantCheckView.as_view(),
+        name="optimization-plant-check",
+    ),
+    path(
+        "optimization/results/",
+        ResultsView.as_view(),
+        name="optimization-results",
+    ),
+]

@@ -98,3 +98,43 @@ class LogoutSerializer(serializers.Serializer):
         if not attrs.get("refresh"):
             raise serializers.ValidationError({"refresh": "This field is required."})
         return attrs
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    """Authenticated password rotation (Phase C).
+
+    `current_password` is verified against the stored hash before any
+    change; `new_password` runs Django's full validator chain.
+    """
+
+    current_password = serializers.CharField(required=True, write_only=True)
+    new_password = serializers.CharField(
+        required=True, write_only=True, validators=[validate_password]
+    )
+
+    def validate_current_password(self, value: str) -> str:
+        user = self.context["request"].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Current password is incorrect.")
+        return value
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    """Step 1: ask for a reset link.
+
+    The view always answers with the same generic message whether or
+    not the address exists (no account enumeration); this serializer
+    only validates shape.
+    """
+
+    email = serializers.EmailField(required=True)
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    """Step 2: consume the emailed token and set a new password."""
+
+    uid = serializers.CharField(required=True)
+    token = serializers.CharField(required=True)
+    new_password = serializers.CharField(
+        required=True, write_only=True, validators=[validate_password]
+    )

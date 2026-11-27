@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/widgets/app_drawer.dart';
 import '../../core/widgets/state_views.dart';
 import 'collection_controller.dart';
 import 'collection_models.dart';
@@ -53,6 +54,7 @@ class RouteListScreen extends ConsumerWidget {
     }
 
     return Scaffold(
+      drawer: const AppDrawer(),
       appBar: AppBar(title: const Text('Routes')),
       body: body,
     );

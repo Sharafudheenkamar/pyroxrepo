@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-11-21T05:22:47Z",
+  "rows": 60,
+  "recovery_rate": 0.65,
+  "recovery_rate_label": "illustrative academic assumption (matches dataset generator)",
+  "factor_version": "sample-v1",
+  "factor_source": "illustrative academic assumption (NOT a validated emission factor)",
+  "totals": {
+    "7": {
+      "forecast_total_kg": 13559.56,
+      "recoverable_plastic_kg": 8813.73,
+      "potential_kg_co2e": 13220.595,
+      "verified_kg_co2e": 0.0
+    },
+    "30": {
+      "forecast_total_kg": 57946.6,
+      "recoverable_plastic_kg": 37665.31,
+      "potential_kg_co2e": 56497.965,
+      "verified_kg_co2e": 0.0
+    },
+    "90": {
+      "forecast_total_kg": 173562.57,
+      "recoverable_plastic_kg": 112815.67,
+      "potential_kg_co2e": 169223.505,
+      "verified_kg_co2e": 0.0
+    }
+  },
+  "verification_status": "potential_not_verified",
+  "verified_note": "no verified actual-production records yet; verified carbon savings stay 0 until plant production is recorded AND verified",
+  "data_source": "synthetic",
+  "is_synthetic": true,
+  "disclaimer": "potential figures combine a MODEL FORECAST with an illustrative emission factor; they are unverified estimates and must never be used as awarded credits"
+}

@@ -44,10 +44,13 @@ def sha256_file(path: Path) -> str:
 
 
 def find_weights(run_dir: Path, preferred: str = "best.pt") -> Path | None:
-    for name in (preferred, "last.pt", "best.onnx"):
-        candidate = run_dir / name
-        if candidate.is_file():
-            return candidate
+    # Ultralytics writes into ``<run_dir>/weights/``; older hand-placed
+    # artifacts sat directly in the run dir, so check both.
+    for base in (run_dir / "weights", run_dir):
+        for name in (preferred, "last.pt", "best.onnx"):
+            candidate = base / name
+            if candidate.is_file():
+                return candidate
     return None
 
 

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -110,11 +110,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
                     AppButton(
+                      key: const Key('signInButton'),
                       label: 'Sign in',
                       loading: state.isLoading,
                       onPressed: _submit,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      key: const Key('forgotPasswordLink'),
+                      onPressed: state.isLoading
+                          ? null
+                          : () {
+                              ref
+                                  .read(authControllerProvider.notifier)
+                                  .clearError();
+                              context.push('/forgot-password');
+                            },
+                      child: const Text('Forgot password?'),
+                    ),
                     TextButton(
                       onPressed: state.isLoading
                           ? null

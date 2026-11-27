@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/widgets/app_drawer.dart';
 import '../../core/widgets/state_views.dart';
 import 'credit_controller.dart';
 import 'credit_models.dart';
@@ -61,6 +62,7 @@ class CreditsScreen extends ConsumerWidget {
     }
 
     return Scaffold(
+      drawer: const AppDrawer(),
       appBar: AppBar(title: const Text('EcoCredits')),
       body: body,
     );

@@ -19,6 +19,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -27,6 +28,7 @@ from apps.credits.models import (
     FORMULA_TEXT,
     CreditProvenance,
     EcoCreditAccount,
+    EcoCreditEstimate,
     EcoCreditRule,
     EcoCreditTransaction,
     TransactionType,
@@ -43,6 +45,7 @@ ACCOUNT_API = "/api/v1/credits/account/"
 TRANSACTIONS_API = "/api/v1/credits/transactions/"
 CREATE_TRANSACTION_API = "/api/v1/credits/transactions/create/"
 RULES_API = "/api/v1/credits/rules/"
+ESTIMATES_API = "/api/v1/credits/estimates/"
 
 User = get_user_model()
 
@@ -485,3 +488,170 @@ class CreditApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+# ==========================================================================
+# Phase 10: pre-ledger credit estimates (estimated -> verified -> issued)
+# ==========================================================================
+class CreditEstimateTests(APITestCase):
+    """The 3-state estimate machine, backend-enforced.
+
+    * ``model_predicted`` quantities are ALWAYS ``estimated`` and can
+      never be issued -- predictions alone never award credits;
+    * ``measured``/``user_entered`` reaches ``verified`` only through an
+      administrator-verified actual-production record;
+    * issuing is administrator-only, idempotent (``estimate-{pk}``) and
+      posts exactly one immutable ledger transaction.
+    """
+
+    def setUp(self):
+        from apps.plants.models import ActualProductionRecord
+
+        self.RecordModel = ActualProductionRecord
+        self.admin = make_user("admin.est@example.com", "administrator")
+        self.citizen = make_user("citizen.est@example.com")
+        self.rule = make_rule(
+            "Plastic credit", "2.5000", active=True, approver=self.admin
+        )
+
+    def _plant(self, name: str = "Estimate Plant"):
+        from apps.plants.models import Plant
+
+        return Plant.objects.create(
+            name=name,
+            latitude=Decimal("6.500000"),
+            longitude=Decimal("3.400000"),
+        )
+
+    def _record(self, *, verified: bool, plant):
+        return self.RecordModel.objects.create(
+            plant=plant,
+            produced_at=timezone.localdate(),
+            oil_yield_kg=Decimal("50.000"),
+            provenance="measured",
+            verified=verified,
+            verified_by=self.admin if verified else None,
+            verified_at=timezone.now() if verified else None,
+        )
+
+    def _post_estimate(self, **extra):
+        payload = {
+            "subject_type": "fuel_prediction",
+            "subject_id": 1,
+            "quantity_kg": "100.000",
+            "quantity_provenance": "model_predicted",
+            "rule_id": self.rule.pk,
+        }
+        payload.update(extra)
+        return self.client.post(ESTIMATES_API, payload, format="json")
+
+    def test_model_predicted_estimate_never_issues(self):
+        self.client.force_authenticate(self.citizen)
+        created = self._post_estimate()
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        body = created.json()
+        self.assertEqual(body["state"], "estimated")
+        self.assertEqual(Decimal(body["credits"]), Decimal("250"))
+        self.assertEqual(body["breakdown"]["breakdown_version"], "breakdown_v2")
+        self.assertEqual(body["breakdown"]["formula_id"], FORMULA_ID)
+        self.assertEqual(
+            body["breakdown"]["quantity_provenance"], "model_predicted"
+        )
+        self.assertEqual(len(body["breakdown"]["state_history"]), 1)
+        # Creating an estimate NEVER touches the ledger.
+        self.assertEqual(EcoCreditTransaction.objects.count(), 0)
+
+        # Issuing is administrator-only...
+        denied = self.client.post(
+            f"{ESTIMATES_API}{body['id']}/issue/", {}, format="json"
+        )
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+
+        # ...and even an admin can never issue an ESTIMATED estimate.
+        self.client.force_authenticate(self.admin)
+        refused = self.client.post(
+            f"{ESTIMATES_API}{body['id']}/issue/", {}, format="json"
+        )
+        self.assertEqual(refused.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            refused.json()["details"]["state"]["code"],
+            "estimate_not_verifiable",
+        )
+        self.assertEqual(EcoCreditTransaction.objects.count(), 0)
+
+    def test_unverified_production_record_stays_estimated(self):
+        record = self._record(verified=False, plant=self._plant())
+        self.client.force_authenticate(self.citizen)
+        created = self._post_estimate(
+            subject_type="actual_production",
+            subject_id=record.pk,
+            quantity_provenance="measured",
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(created.json()["state"], "estimated")
+
+        self.client.force_authenticate(self.admin)
+        refused = self.client.post(
+            f"{ESTIMATES_API}{created.json()['id']}/issue/",
+            {},
+            format="json",
+        )
+        self.assertEqual(refused.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            refused.json()["details"]["state"]["code"],
+            "estimate_not_verifiable",
+        )
+
+    def test_verified_record_estimate_issues_exactly_once(self):
+        record = self._record(verified=True, plant=self._plant())
+        self.client.force_authenticate(self.citizen)
+        created = self._post_estimate(
+            subject_type="actual_production",
+            subject_id=record.pk,
+            quantity_provenance="measured",
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        body = created.json()
+        self.assertEqual(body["state"], "verified")
+        pk = body["id"]
+
+        self.client.force_authenticate(self.admin)
+        issued = self.client.post(
+            f"{ESTIMATES_API}{pk}/issue/", {}, format="json"
+        )
+        self.assertEqual(issued.status_code, status.HTTP_201_CREATED)
+        issued_body = issued.json()
+        self.assertTrue(issued_body["created"])
+        self.assertIsNotNone(issued_body["transaction_id"])
+        self.assertEqual(issued_body["estimate"]["state"], "issued")
+
+        # Exactly ONE immutable ledger row, credited once.
+        self.assertEqual(EcoCreditTransaction.objects.count(), 1)
+        transaction = EcoCreditTransaction.objects.get()
+        self.assertEqual(transaction.amount, Decimal("250"))
+        self.assertEqual(transaction.idempotency_key, f"estimate-{pk}")
+        account = EcoCreditAccount.objects.get(user=self.citizen)
+        self.assertEqual(account.balance, Decimal("250"))
+
+        # Retry: 200, created=False, SAME transaction, balance unchanged.
+        retry = self.client.post(
+            f"{ESTIMATES_API}{pk}/issue/", {}, format="json"
+        )
+        self.assertEqual(retry.status_code, status.HTTP_200_OK)
+        self.assertFalse(retry.json()["created"])
+        self.assertEqual(EcoCreditTransaction.objects.count(), 1)
+        account.refresh_from_db()
+        self.assertEqual(account.balance, Decimal("250"))
+
+    def test_unknown_rule_is_400(self):
+        self.client.force_authenticate(self.citizen)
+        created = self._post_estimate(rule_id=999999)
+        self.assertEqual(created.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("rule_id", created.json()["details"])
+        self.assertEqual(EcoCreditEstimate.objects.count(), 0)
+
+    def test_invalid_provenance_is_400(self):
+        self.client.force_authenticate(self.citizen)
+        created = self._post_estimate(quantity_provenance="made_up")
+        self.assertEqual(created.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("quantity_provenance", created.json()["details"])

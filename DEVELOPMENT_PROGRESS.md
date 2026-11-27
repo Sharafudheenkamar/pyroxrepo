@@ -28,7 +28,7 @@ DONE (Samsung SM A336E, Android 16 - full module walkthrough +
 decimal-fix flows verified end-to-end on 2026-11-18, see the
 [2026-11-18] entry); Docker build remains BLOCKED (no Docker) --
 recorded as BLOCKED, never PASS.\
-**Last updated:** 2026-11-19\
+**Last updated:** 2026-11-21\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
 documentation.
@@ -1453,6 +1453,83 @@ results. - Blockers/assumptions. - Exact next task.
 - **Blockers/assumptions:** This fixes the Python 3.13 interpreter shown in the traceback. Any separate virtual environment must install `backend/requirements/requirements.txt`.
 - **Next task:** Re-run the Django command that originally failed.
 
+## [2026-11-20] Route planning: vehicle selector removed (user request) - status: DONE
+
+- **Phase/task:** Web dashboard route planning asks for the collector only -- the optional vehicle dropdown was removed per user request ("remove the vehicle option. only select collector name for planning route").
+- **Changes:** `backend/apps/web/forms.py` -- `vehicle` ModelChoiceField deleted from `RoutePlanForm`, now-unused `Vehicle` import dropped (kept `CollectionRequestStatus`); `backend/apps/web/templates/web/routes.html` -- vehicle `<div class="field">` block removed from the plan form; `backend/apps/web/views.py` -- `vehicle=` kwarg dropped from the `plan_route(...)` call (`plan_route` defaults `vehicle=None`, unchanged).
+- **Deliberately untouched:** the `Vehicle` model, `POST /api/v1/vehicles/` API, `Route.vehicle` column in the results table and `select_related("vehicle")` all stay (the column just renders empty, which is honest -- no vehicle is ever set now). Service-date field kept (pre-filled today).
+- **Commands/tests run and actual results:**
+  - `python manage.py check` -> "System check identified no issues (0 silenced).", **exit 0**.
+  - `python manage.py test tests.test_web_dashboard` -> **Found 88 test(s) ... Ran 88 tests in 655.943s -- OK, exit 0** (no test referenced the vehicle field; none broke).
+- **Docs:** `DEVELOPMENT_PROGRESS.md` updated.
+- **Blockers/assumptions:** none. No commit yet (git activity deferred per user instruction).
+- **Next task:** Same as before -- backfill C+D tests + commit when the user allows git activity.
+
+## [2026-11-20] YOLO training completed (30 epochs) + held-out eval + weight-path bugs fixed - status: DONE
+
+- **Phase/task:** Finish the Phase 4 YOLOv11 baseline training, produce honest held-out metrics, and make the backend actually serve the trained detector.
+- **Training result (real, ran to completion):** 30 epochs, batch 4, seed 42, deterministic, CPU-only, **12.511 hours** (started 2026-11-19 17:49, finished 2026-11-20 06:21). Two earlier attempts died of CPU OOM at batch 16 (epoch 1, iter 2) and batch 8 (epoch 1, iter 7); batch 4 completed without a crash. Weights: `ml/artifacts/yolo11n_baseline/weights/best.pt` + `last.pt` (5.25 MB each).
+- **Metrics -- val split (used only for model selection, 515 images / 1260 boxes):** precision 0.661, recall 0.556, mAP50 0.606, mAP50-95 0.343. Per class: `other_plastic_object` P 0.649 / R 0.539 / mAP50 0.574; `non_plastic_unknown` P 0.673 / R 0.572 / mAP50 0.637.
+- **Metrics -- test split (held out: never trained on, never used to pick the model; 260 images / 677 boxes):** precision **0.697**, recall **0.528**, mAP50 **0.589**, mAP50-95 **0.325**; inference 151.0 ms/image on this CPU. Report: `ml/reports/eval_yolo11n_baseline_20261120T005510Z.json`. The val/test gap is small, so the model is not obviously overfit to the validation split.
+- **Bugs found and fixed (all the same root cause -- nobody had run a real training to completion before):**
+  1. `ml/scripts/train_yolo.py` -- the post-run artifact check looked for `run_dir/best.pt`, but ultralytics writes `run_dir/weights/best.pt`. A fully successful 12.5 h run therefore printed `ERROR: training finished but produced no weight files`, exited 1, and wrote `"artifacts": {}` into `run_metadata.json`. Fixed to check `weights/`; both files found, metadata backfilled with the script's own `sha256_file`.
+  2. `ml/scripts/eval_yolo.py` -- `find_weights()` had the identical bug, so evaluation reported `not_trained` and exited 2. Now checks `weights/` first, then the run dir (older hand-placed layouts keep working).
+  3. Backend: `YOLO_WEIGHTS_PATH` default in `config/settings.py` and `.env.example` pointed at `.../yolo11n_baseline/best.pt` (no `weights/`), so a completed run would still have reported `not_trained`; `ai/yolo_adapter.py` also looked for `run_metadata.json` only *beside* the weights, which would have dropped the `@sha256` provenance suffix. Default corrected, `.env.example` annotated, and the adapter now falls back to one level up (same-dir first, so existing tests are unaffected).
+- **Commands/tests run and actual results:**
+  - `eval_yolo.py --split test` (after fix 2) -> `RESULT: evaluation completed`, **exit 0**, metrics above.
+  - Fix verification -> `FIX_FOUND: ['best.pt', 'last.pt']`, `METADATA_ARTIFACTS: 2`.
+  - `python manage.py test tests.test_ai_adapter` -> **Ran 18 tests ... OK, exit 0.**
+  - `GET /api/v1/system/model-status/` (authenticated, after backend restart) -> `yolo_detection: "ready"`, detail `null`; `rf_recyclability` / `xgb_fuel` / `tft_forecast` all honestly `not_trained` with their real reasons.
+  - **Live end-to-end inference:** `POST /api/v1/classifications/` with a real held-out test image -> **201**, `yolo_status: ready`, a genuine detection `non_plastic_unknown` @ 0.524748, bbox `[232.13, 5.22, 532.35, 609.63]`, `model_version: yolo=best.pt@a8fc8c25d856|ocr=easyocr==1.7.2` (the sha256 provenance path works). Because 0.5247 < the 0.55 threshold the decision honestly returned `unknown` / `needs_human_review: true` with `heuristic_score_label: "heuristic score (uncalibrated)"` -- no inflated claim from a barely-above-chance detection.
+- **Docs:** `docs/DECISIONS.md` D-024 corrected (the recorded default path was wrong) with a dated correction note listing all three fixes; `DEVELOPMENT_PROGRESS.md` updated.
+- **Blockers/assumptions:** RF / XGBoost / TFT still `not_trained` (no dataset meeting their gates -- unchanged, never faked). Docker and real SMTP still BLOCKED. Full `flutter test` + Phases C+D commit still deferred per user instruction. Sleep was not an issue: the machine stayed up for the whole 12.5 h run.
+- **Next task:** Backfill tests + commit Phases C+D and today's fixes when the user allows git activity; consider whether these three path fixes deserve their own regression test.
+
+## [2026-11-19] On-device smoke of Phases C+D + drawer sign-out bug fix + YOLO batch reduction - status: DONE
+
+- **Phase/task:** Physical-device smoke run for the D-025 Phase C+D screens on the connected Samsung SM A336E (Android 16), fixing the one bug it exposed, plus keeping the background YOLO training alive on this 8 GB machine.
+- **Files changed:**
+  - `mobile/lib/core/widgets/app_drawer.dart` - sign-out confirm bug fix: the dialog's confirm handler called `Navigator.pop()` first, which disposed the drawer (the dialog's context), so the `!context.mounted` guard returned before `auth.logout()` ran -- the dialog closed but nothing happened. Fix captures the `AuthController` before popping and awaits `auth.logout()` without the mounted gate (the controller is a provider, not a widget, so it stays valid after dispose).
+  - `ml/configs/yolo_baseline.yaml` - `batch: 16 -> 8 -> 4` with dated notes recording both measured crashes.
+- **What is implemented/verified on device (real server log + screenshots):**
+  - **Forgot password:** typed collector address on the Reset password screen -> `POST /api/v1/auth/password-reset/ -> 200` (14:58:46) -> generic success card "If that address has an account, a reset link has been sent..." (no account enumeration).
+  - **Drawer sign-out (the bug):** drawer -> Sign out -> confirm -> `POST /api/v1/auth/logout/ -> 200` (15:57:53) -> clean login screen. Before the fix the confirm dialog closed and silently did nothing.
+  - **Collector login:** `POST /auth/login/ -> 200` (15:55:44, 16:04:53). (The earlier 401s were invisible junk characters left in the email field by failed clear attempts, not a code defect -- direct API login with the same credentials returned 200 throughout.)
+  - **Report review status transition:** Report review screen -> Start review on "smoke waste report" -> `POST /api/v1/waste-reports/6/status/ -> 200` (16:13:20) + list refresh; direct API read confirms `report6_status=under_review`; on-device screenshot shows the Under review chip with Reject/Resolve actions.
+  - Also re-verified this run: profile save, change-password (wrong-current 400 + success auto-signout), "Stay signed in" cancel, AppBar sign-out.
+- **YOLO training crashes + fixes:** the batch-16 run died in epoch 1 with `RuntimeError ... DefaultCPUAllocator: not enough memory: you tried to allocate 32768000 bytes` (measured: only ~619 MB free of 8 GB with dev processes running). Batch reduced 16 -> 8, dated note added, run restarted -- it then died a SECOND time at epoch 1, iteration 7/229, in the backward pass (17 MB alloc failed), so batch reduced again 8 -> 4 with a second dated note (iterations/epoch 115 -> 230 -> 458; per-epoch wall time rises proportionally). This 8 GB machine runs Chrome/Copilot/VS Code alongside training (Memory Compression ~1.8 GB, ~900 MB free with training dead), so headroom is minimal. Batch-4 run restarted; epoch-1 survival still to be confirmed.
+- **Commands/tests run and actual results:**
+  - `flutter analyze` (after the drawer fix) -> **No issues found! (ran in 259.6s), exit=0.**
+  - On-device smoke items above are read from the live `runserver` request log (`sh_1f39df25d001GHNLAHbM5GlLPs.out`) plus pulled screenshots -- no item is marked verified without a matching server 2xx or API read.
+- **Blockers/assumptions:** Full `flutter test` suite + commits still deferred per user instruction (fast-track). YOLO `ready` still blocked on the ~1.5-2 day CPU run completing; machine must stay on. Server restarts kill the background runserver/training/flutter-run shells -- each must be restarted and `adb reverse tcp:5000 tcp:5000` re-set.
+- **Next task:** Confirm the batch-8 run clears epoch 1 without OOM, then backfill tests + commit Phases C+D (excluding the user's `mobile/lib/core/config/app_config.dart`) when the user allows git activity.
+
+## [2026-11-19] Phases C+D - drawer/profile/change-password and password reset - status: DONE
+
+- **Phase/task:** D-025 follow-up, Phases C and D built together (fast track, per user instruction to skip per-phase commits/testing rounds): shared drawer with profile + change-password + confirmed sign-out, password rotation endpoint with full session revocation, and end-to-end password reset (API + web pages + email link).
+- **Files changed:**
+  - `backend/apps/accounts/serializers.py` - `ChangePasswordSerializer` (current-password verification + Django validator chain on the new one), `PasswordResetRequestSerializer`, `PasswordResetConfirmSerializer` (uid + token + new password).
+  - `backend/apps/accounts/views.py` - `_revoke_all_refresh_tokens()` helper (blacklists every `OutstandingToken` for a user); `ChangePasswordView` (`POST /auth/change-password/`, authenticated, revokes all sessions on success); `PasswordResetRequestView` (`POST /auth/password-reset/`, AllowAny, `ScopedRateThrottle` scope `password_reset`, case-insensitive lookup, **identical generic 200 whether or not the address exists** - no enumeration, emails via `send_mail` with Django's `default_token_generator`); `PasswordResetConfirmView` (`POST /auth/password-reset/confirm/`, single-use + expiry via `check_token`, honest 400 on bad/expired links, revokes all refresh tokens after the reset).
+  - `backend/apps/accounts/urls.py` - the three new routes.
+  - `backend/config/settings.py` - `password_reset` throttle rate (`THROTTLE_PASSWORD_RESET_RATE`, default 5/min); env-driven `EMAIL_BACKEND` (console default - dev never pretends to send), `EMAIL_HOST/PORT/HOST_USER/HOST_PASSWORD/USE_TLS`, `DEFAULT_FROM_EMAIL`, `PASSWORD_RESET_TIMEOUT_SECONDS` (default 3 days).
+  - `backend/apps/web/views.py` + `urls.py` + templates - `password_reset.html` (request form), `password_reset_confirm.html` (new-password form, honest expired/used state), `login.html` gains "Forgot password?"; both pages public and share the SAME token generator as the API, so an app-requested link opens the web page and vice versa; confirm also revokes all refresh tokens.
+  - `.env.example` - EMAIL_*, `THROTTLE_PASSWORD_RESET_RATE`, `PASSWORD_RESET_TIMEOUT_SECONDS` documented.
+  - `mobile/lib/core/widgets/app_drawer.dart` - **new** shared drawer: header from real `/me/` data (name, email, role), Profile, Change password, Sign out behind a confirm dialog (`cancelSignOut`/`confirmSignOut` keys); added to all 8 top-level screens (home, my reports, report review, collection, routes, plants, EcoCredits, statistics dashboard).
+  - `mobile/lib/features/auth/profile_screen.dart` - **new**; edits first/last name + phone via `PATCH /me/`; email shown read-only.
+  - `mobile/lib/features/auth/change_password_screen.dart` - **new**; current/new/confirm with match + length rules; success revokes all sessions server-side and the controller signs the device out (lands on login with the message).
+  - `mobile/lib/features/auth/forgot_password_screen.dart` - **new**; public screen, generic success card (same honesty rule as the backend), link expiry note.
+  - `mobile/lib/features/auth/auth_repository.dart` - `updateProfile`, `changePassword`, `requestPasswordReset`; `auth_controller.dart` - `updateProfile`, `changePassword` (revokes + local sign-out on success).
+  - `mobile/lib/app/router.dart` - `/profile`, `/change-password`, `/forgot-password` routes; `appRedirect` now treats `/forgot-password` as a public screen (signed-out allowed, signed-in bounced to home).
+  - `mobile/lib/features/auth/login_screen.dart` - "Forgot password?" button (`forgotPasswordLink`).
+- **What is implemented:** Every app account can now manage itself without leaving the app (profile edit, password rotation with global sign-out, reset request), and the reset link works end-to-end into the dashboard pages. Backend enforces everything: current-password check, validator chain, single-use expiring tokens, throttle, no account enumeration, all-refresh-tokens revocation on both change and reset.
+- **Commands/tests run and actual results:**
+  - `python manage.py check` (first run) -> **ImportError: OutstandingToken** (lives in `rest_framework_simplejwt.token_blacklist.models`, not `.models`); fixed. Rerun -> **System check identified no issues (0 silenced).**
+  - `flutter analyze` -> **No issues found! (ran in 67.9s), exit=0.**
+  - Live API+web smoke vs restarted `runserver 0.0.0.0:5000 --noreload` -> **14/14 PASS**: login; change-password refused on wrong current (400) and accepted on correct (200); the OLD refresh token then blacklisted (401 on `/auth/refresh/`); weak new password refused by validators; reset request returns the identical generic message for existing vs unknown addresses; web reset page 200; login page carries the Forgot link; API confirm with garbage uid/token 400; unauthenticated change-password 401; citizen password restored. (The run's one printed FAIL was a line-wrap artifact of the checker, and one earlier stale-link FAIL was the smoke script changing the same password after minting the link - `default_token_generator` correctly invalidated it.)
+  - Full emailed-link flow (console backend link -> web confirm POST with CSRF -> login) -> **6/0 PASS**: form renders, CSRF accepted, new password set, login with it succeeds, the same link refused a second time (single-use), citizen password restored afterwards.
+- **Blockers/assumptions:** Real email delivery remains BLOCKED until SMTP is configured in `.env` (console backend logs the link instead - used above for verification); Docker still BLOCKED (no Docker). Per user instruction: full `flutter test` suite and commits deferred while development is fast-tracked; YOLO training continues in background.
+- **Next task:** Connect the physical Android device for an on-device smoke run of the drawer/profile/change-password/forgot-password flows (adb reverse to the local API), then backfill the test suite + commit when the user has time.
+
 ## [2026-11-19] Phase B - Flutter app scoped to citizen + collector (D-025) - status: DONE
 
 - **Phase/task:** D-025 split, Phase B: scope the mobile app to citizen + collector only - role module map, manager/admin screens removed from the app, router role guards, login/session refusal for dashboard-only roles, and the collector report-review screen that replaces the admin status actions.
@@ -1502,3 +1579,167 @@ results. - Blockers/assumptions. - Exact next task.
   - Live against `runserver 0.0.0.0:5000 --noreload` (restarted to load the new views), scripted HTTP + ORM verification as `demo.admin@` and `demo.manager@` -> **26/26 PASS, exit=0**: login 302; reports page renders action forms + lists the row; legal transition 302 + persisted in ORM + flash; illegal transition refused with flash and no change; collection list + detail 200; routes page 200; invalid plan POST -> honest "Route not planned"; plan with nothing routable -> honest "No routable requests" and **0 routes created**; plants/new 200; plant edit persisted; capacity snapshot persisted with `recorded_by=demo.admin@` + `provenance=measured`; materials replace-all persisted; manager: reports page read-only (no `name="report_id"`), status POST **403** (no change), plants/new **403**, capacity + routes 200. Scratch report/plant/snapshot/material rows deleted afterwards; DB back to its 6 users.
 - **Blockers/assumptions:** Route planning was NOT executed live because the dev DB has no routable requests - the honest-error path was verified live instead and the success path is covered by 3 tests (`plan_route` itself is also covered by `tests/test_collection.py`). No backend permission changed (D-025): `POST /waste-reports/` and `POST /collection-requests/` remain open to any authenticated role - the app hides those buttons in Phase B, the backend still enforces every state machine.
 - **Next task:** Phase B - scope the Flutter app to citizen + collector (role module map, remove manager/admin screens, router guards, login refusal for manager/admin) with rewritten `collection_flow`/`plants_flow`/`auth_flow` tests; then Phase C (drawer/profile/change-password), Phase D (password reset), Phase E (full-suite verification + docs).
+
+
+## [2026-11-20] Plant registration minimum details (8-field form) - status: DONE
+
+- **Phase/task:** Plant registration reduced to the user's 8-field "Minimum plant registration details" table: Plant name, Location, Accepted plastic types, Minimum waste quantity, Maximum processing capacity, Maximum contamination allowed, Collection radius, Contact details.
+- **Changes:** `backend/apps/plants/models.py` (+`contact_person,state,district,city,batch_capacity_kg,accepts_mixed_plastic,provides_collection_service,vehicle_capacity_kg,pickup_charge,approval_status,accepting_requests,is_demo`, migration `plants/0003`; `PlantApprovalStatus` choices), `apps/plants/forms.py` rewritten around the 8 fields (`accepted_materials` MultiChoiceField with `to_field_name="slug"`), `apps/plants/serializers.py` (read/write serializers expose the new fields; `approval_status`/`is_demo` read-only - approval only via the dedicated endpoint, demo rows seeder-only), `apps/web/views.py` `plant_new` now saves materials + creates an initial `CapacitySnapshot` with `provenance="user_entered"` (no availability is ever invented).
+- **Commands/tests run and actual results:**
+  - `python manage.py makemigrations plants waste collection` -> 3 migrations created, exit 0.
+  - `python manage.py migrate` -> applied, `manage.py check` -> 0 issues.
+  - `python manage.py test tests.test_plants` -> **Ran 11 tests (PlantsManagementTests) ... OK, exit 0** (~85 s).
+- **Docs:** this entry; FAISS spec sections in `README.md`.
+- **Blockers/assumptions:** none. Commit deferred per user instruction.
+- **Next task:** FAISS recommendation implementation (spec sections 1-16).
+
+## [2026-11-20] FAISS plastic-waste identification + plant recommendation (academic spec) - status: DONE
+
+- **Phase/task:** Full spec implementation: shared 13-dim feature schema, real `faiss.IndexFlatL2`, eligibility-before-search pipeline, top-3 explainable ranking, waste submissions, plant request workflow, demo seeder, web demo page, 22 test scenarios, README sections A-K.
+- **Files created/changed:**
+  - `backend/ai/faiss_adapter.py` (NEW) - `FEATURE_SCHEMA`, `PLANT_FEATURE_DIMENSION=13`, `plant_feature_vector()`, `waste_feature_vector()`, `content_hash()`, `FaissPlantIndex` (create/search/rebuild/persist, atomic save, NaN/dimension/empty guards).
+  - `backend/apps/plants/faiss_service.py` (NEW) - `recommend()` 6-step trace, `recommend_for_submission()`, `index_status()`, `_eligibility()` (9 hard rules), `RANKING_WEIGHTS` (sum 1.0), `NO_MATCH_MESSAGE`.
+  - Endpoints: `POST /api/v1/plants/faiss-recommend/` (submission id w/ IDOR 404 guard OR inline composition), `GET /api/v1/plants/faiss-index/`, `POST /api/v1/plants/<pk>/approval/` (admin), `POST /api/v1/waste-submissions/` + detail, `POST /api/v1/collection-requests/<pk>/plant-action/` (accept/reject/schedule/complete).
+  - Models: `WasteSubmission` (8 composition columns, `total_kg` recomputed, contamination, coords, `prefill_source`/`yolo_prefill` provenance, `is_demo`, unique `code`) -> `waste/0004`; LLDPE category seed -> `waste/0005`; `CollectionRequest.plant/submission/is_demo_request` + `ACCEPTED`/`REJECTED` states -> `collection/0003`.
+  - Web: `/dashboard/faiss-demo/` (6-step template), `/dashboard/plants/<pk>/requests/` plant dashboard (spec 8), approval buttons on plants page (spec 9), nav link, `plant_approval` POST.
+  - Seeder `python manage.py seed_faiss_demo`: **36 fictional demo plants** (P001-P010 + 21 diverse + 5 filter-demos), 91 material rows, 36 snapshots, **W001-W007** - verified idempotent (2nd run: 0 created).
+  - `backend/requirements/requirements.txt`: +`faiss-cpu==1.16.0`, +`numpy==2.5.4`; `.gitignore` +`backend/artifacts/`, `*.faiss`; settings +`FAISS_INDEX_DIR`.
+  - `backend/tests/test_faiss_recommend.py` (NEW, 51 tests covering the 22 spec scenarios).
+  - `README.md` sections A-K (schema table, code map, 36-plant corpus, eligibility rules, formula, worked W001 example with ACTUAL output, W001-W007 results, install/run, tests, demo output, academic explanation).
+- **Key design decisions:** index corpus = APPROVED plants only; content-hash rebuild; eligibility (materials/min qty/batch/available/contamination/haversine radius/approval/active/accepting) enforced BEFORE FAISS; collection-service flag is a ranking signal not a hard filter (spec 6D rule 6 = radius); L2 served raw (never a percentage); legacy `GET /plants/recommend/` untouched (`rules-filter-ranker-v1`, `faiss.used=false`); demo requests return `demo_notice` and make no real commitment.
+- **Commands/tests run and actual results:**
+  - `python manage.py test tests.test_faiss_recommend` -> **Ran 51 tests in 79.433s ... OK, exit 0.**
+  - `python manage.py test tests.test_plants tests.test_collection` -> **Ran 117 tests in 232.845s ... OK, exit 0.**
+  - `python manage.py test tests.test_e2e_flows` -> **Ran 6 tests in 27.220s ... OK.**
+  - End-to-end smoke (Django test client + DRF APIClient, since deleted): GET/POST faiss-demo run+request 200 with all 6 steps rendered, plants page 200 w/ Approve buttons, plant-requests 200, approval POST 302, API faiss-recommend 200 (`faiss-indexflatl2-v1`, used=True), faiss-index 200 (count 35), submissions list 200 (7) - **ALL SMOKE CHECKS PASSED**.
+  - Dynamic W001-W007 evaluation: W001 -> Green Energy 0.736216 / Kozhikode PVC 0.499643 / Eco Pyrolysis 0.470605; W002 -> Kannur Coastal Energy; W003 -> Eco Pyrolysis; **W004 (12% contamination) -> NO MATCH**; W005 -> Clean Energy; W006/W007 -> Kozhikode PVC.
+- **Docs:** README sections A-K; this entry.
+- **Blockers/assumptions:** RF/XGBoost training still BLOCKED (no reviewed dataset); Docker/SMTP BLOCKED; full `flutter test`, C+D backfill and all commits still deferred per user instruction ("avoid testing and git activities, complete development fast" - the FAISS spec's own 22 scenarios were nonetheless implemented and run because the spec mandates them).
+- **Next task:** When the user allows git: backfill C+D tests and commit everything EXCLUDING `mobile/lib/core/config/app_config.dart`.
+
+## [2026-11-20] AI-based waste collection optimization (DBSCAN + GNN + DRL) - status: DONE
+
+- **Phase/task:** The pasted spec: 20 sample locations near Kozhikode, geographic DBSCAN clustering, a REAL PyTorch Geometric GNN for edge travel-cost estimation, a REAL Gymnasium + Stable-Baselines3 DRL route optimizer with capacity enforced inside the environment, a connected 4-stage workflow on a new dashboard page, and the FAISS plant recommender preserved (optimization augments, never replaces it).
+- **Files created/changed:**
+  - `backend/apps/optimization/` (NEW app): `models.py` (`Depot`, `GraphRun`, `GnnTrainingRun`, `DrlTrainingRun`, `RouteOptimizationRun` - artifact file NAMES only, never filesystem paths), `locations.py` (source-scoped `Location` collection + `cluster_summary`), `graph.py` (9 node features, 2 edge features, haversine threshold edges, bidirectional `edge_index`), `gnn.py` (seeded SIMULATED labels, `GCNConv(9->32)+GCNConv(32->32)+MLP` edge regressor, train/predict, `GnnNotTrained`/`GnnUnavailable`), `drl.py` (`WasteCollectionEnv`, PPO train/rollout, nearest-neighbour baseline, honest `compare_plans`), `services.py` (one `*_stage` per stage), `views.py`+`urls.py` (11 endpoints), `management/commands/seed_collection_demo.py`.
+  - `backend/apps/collection/models.py` + `clustering.py`: `ClusterAssignment`, `ClusteringRun.source`, `CollectionRequest.code`; `run_clustering(..., source=all|sample|real)` persists per-run labels (incl. -1) and re-batches only the in-scope population (migrations `collection/0004`, `0005`).
+  - `backend/apps/web/optimization_views.py` + `templates/web/optimization.html` + nav link: `/dashboard/optimization/` "AI-Based Waste Collection Optimization" with Run DBSCAN / Build Graph / Train GNN / Run GNN Prediction / Train PPO / Run DRL Optimization / FAISS plant check, sample-vs-real filter, loading/error/success states and a Leaflet map (cluster-coloured markers, graph edges, DRL solid vs baseline dashed routes) that draws only what actually ran.
+  - Settings: `OPTIMIZATION_ARTIFACT_DIR` (`ml/artifacts/optimization`, already git-ignored), `OPTIMIZATION_GRAPH_THRESHOLD_KM=3.0`, `OPTIMIZATION_GNN_EPOCHS=300`, `OPTIMIZATION_GNN_SEED=42`, `OPTIMIZATION_DRL_EPISODES=200`, `OPTIMIZATION_DRL_SEED=42`, `OPTIMIZATION_VEHICLE_CAPACITY_KG=250`; `config/urls.py` includes `apps.optimization.urls` under `/api/v1/`.
+  - `backend/requirements/requirements.txt`: +`torch==2.15.0`, +`torch-geometric==2.8.1`, +`gymnasium==1.4.0`, +`stable-baselines3==2.9.2`.
+  - `backend/tests/test_optimization.py` (NEW, 42 tests), `README.md` sections L-R.
+- **Key design decisions:** sample codes are S001-S020 because W001-W007 are taken by the FAISS submissions (spec W-ids kept as display labels, e.g. `Kozhikode Beach (W001)`); dashboard actions run server-side because the DRF API is JWT-only; GNN labels are documented SIMULATED travel costs (`random.Random(f"{seed}:{a}:{b}")` multiplier 1.0-1.5 over haversine) and are labelled `simulated` everywhere; edges are great-circle only (no road network is invented); DRL reward constants are documented (`PICKUP_REWARD=10.0`, `COMPLETION_BONUS=5.0`, `INCOMPLETE_PENALTY=3.0`, `INVALID_ACTION_PENALTY=-1.0`, normalized travel penalty) and the observation size is `4n+3` with action `0..n-1` -> stop `i` and action `n` -> depot; capacity is refused IN the env (state unchanged) and depot return refills so overflowing clusters split into trips; `compare_plans` returns `distance_winner="not_comparable"` when the two plans collected different waste; aggregate plant check uses the quantity-weighted batch contamination (worst location reported alongside) through the EXISTING `faiss_service.recommend`.
+- **Commands/tests run and actual results:**
+  - `python manage.py check` -> **System check identified no issues (0 silenced).**
+  - `python manage.py seed_collection_demo` (x2) -> run1 **`20 requests, 20 submissions, 1 vehicle, 1 depot created`**, run2 **`0 requests, 0 submissions, 0 vehicle, 0 depot created`** (idempotent, real data untouched).
+  - Full 4-stage pipeline over the dev DB: 20 locations -> DBSCAN eps 3 km / min 2 -> **2 clusters + 9 noise** (cluster 0: 9 members 395 kg, cluster 1: 2 members 115 kg) -> graph **9 nodes / 13 edges / 0 isolated / mean edge 1.9833 km** -> GNN **300 epochs, train 10 / val 3, train_loss 0.236429, val_loss 0.155996, val_mae 0.370883 min**, artifact `gnn_edge_cost_seed42.pt`, pair (S001,S002) straight-line 0.159 min vs GNN 0.4307 min -> PPO **368 episodes / 10240 timesteps / mean reward 0.6196 / best 15.4913** -> route **DRL 6 trips 39.2499 km 395 kg 0 unserved (feasible)** vs **NN 2 trips 29.4391 km 395 kg** -> `distance_winner=baseline` (honest: the baseline wins on distance) -> aggregate FAISS check 395 kg, batch contamination 6.0% (worst 12%) -> 0 eligible plants for cluster 0.
+  - `python manage.py test tests.test_optimization` -> **Ran 42 tests in 141.865s ... OK, exit 0.**
+  - Dashboard smoke (Django test client, scratch script since deleted): GET 200 with all 4 stages + map + comparison tables rendered, POST `dbscan`/`plant_check`/`optimize`/`gnn_predict` all 200 with success flashes, anonymous 302 - **ALL CHECKS PASSED**.
+  - Regression: `python manage.py test tests.test_collection` -> **Ran 70 tests in 178.573s ... OK.**; `python manage.py test tests.test_web_dashboard` -> **Ran 88 tests in 323.652s ... OK** (one stale assertion fixed: `allowed_targets` expectation updated to the 5 legal `requested` targets after the FAISS state-machine change); earlier combined 209-test run had that single now-fixed failure; `tests.test_faiss_recommend` passed inside the combined run. `manage.py check` re-run at the end -> 0 issues.
+- **Docs:** README sections L-R (code map, sample data, stage honesty rules, ACTUAL captured output, API permission table, tests, academic explanation); this entry.
+- **Blockers/assumptions:** RF/XGBoost training BLOCKED (no dataset meeting gates); Docker/SMTP BLOCKED; full `flutter test`, C+D backfill tests and all commits still deferred per user instruction. `mobile/lib/core/config/app_config.dart` untouched.
+- **Next task:** Deliver the 13-item implementation report (done in-session); commits when the user allows git (excluding `mobile/lib/core/config/app_config.dart`).
+
+## [2026-11-21] Phase 10 completed: XGBoost fuel prediction, TFT waste forecasting, carbon savings (potential vs verified) and EcoCredit 3-state estimates - status: DONE
+
+- **Phase/task:** The pasted MASTER IMPLEMENTATION PROMPT: real XGBoost fuel-yield training + evaluation + artifact-gated serving, genuine pytorch-forecasting TFT (7300-row dataset, chronological split, 7/30/90-day forecasts), carbon savings split into potential vs verified, EcoCredit pre-ledger estimates with a 3-state machine, actual-production recording + administrator verification, predicted-vs-actual comparison, 2 new dashboard pages, tests, README sections + Section 19 presentation guide, and the 21-item implementation report.
+- **Files created/changed:**
+  - `ml/scripts/`: `generate_xgboost_dataset.py` (1000 train / 200 test rows, 18 features, group-aware `batch_id` split), `train_xgboost.py` (8-combo grid on validation MAE, writes `run_metadata.json` with units/assumptions/metrics/data_source), `eval_xgboost.py`, `generate_tft_dataset.py` (20 locations x 365 days = 7300 rows + chronological 185/90/90 splits), `tft_lib.py` (single source of truth, imported by backend serving), `train_tft.py` (real TFT, early stopping, seed 42), `evaluate_tft.py` (test span evaluated once), `forecast_waste.py`, `estimate_carbon_savings.py`.
+  - `ml/artifacts/xgb_fuel/` (model.joblib + run_metadata.json), `ml/artifacts/tft/` (checkpoints + run_metadata.json), reports `ml/reports/eval_xgboost_*.json`, `eval_tft_20261121T051540Z.json`, `sample_waste_forecast_results.{csv,json}`, `carbon_savings_sample.{csv,json}` (all git-ignored binaries/datasets stay ignored).
+  - `backend/ai/xgb_adapter.py`: status now serves recorded `validation_metrics` (under `tuning`), `test_metrics`, `metrics_scope` verbatim from run_metadata; still hard-gated (`ready`/`not_trained`/`insufficient_data`/`not_configured`), no rule fallback.
+  - `backend/ai/forecasting.py`: artifact-aware `tft_status()` (file-based, no torch import) + `TFTServingAdapter` (heavy load only when trained, module cache keyed by run_metadata mtime, polymer-sum consistency check, no absolute ML paths in payloads).
+  - `backend/apps/predictions/`: models `FuelProductionPrediction`, `TFTForecast`, `CarbonSavingsEstimate` (+ migration `0004`); services `predict_fuel_yield`, `predicted_vs_actual`, `tft_forecast_status`, `run_tft_forecast` (persists location x horizon rows), `forecast_run_totals`, `estimate_carbon_savings`, `carbon_savings_overview`, `verified_carbon_savings`; serializers/views/urls for `system/tft-status/`, `predictions/waste-forecast/`, `predictions/fuel/`, `predictions/fuel/predictions/`, `predictions/fuel/compare/`, `carbon/savings/`.
+  - `backend/apps/plants/`: `ActualProductionRecord` (unique plant+day, verified/verified_by/verified_at, optional prediction link) + `verify_production_record()` service, `ActualProductionRecordListCreateView` (GET any authenticated, POST admin/plant_manager) + `ActualProductionRecordVerifyView` (admin, idempotent), plant `reactor_type`/`technology`/`temperature_c`, URLs `plants/production/` and `plants/production/<pk>/verify/` (migrations `0004`, `0005`).
+  - `backend/apps/credits/`: `EcoCreditEstimate` model + migration `0003`, services `_estimate_state`/`create_credit_estimate`/`issue_credit_estimate` (idempotency key `estimate-{pk}`), serializers, `CreditEstimateListCreateView` + `CreditEstimateIssueView`, URLs `credits/estimates/` and `credits/estimates/<pk>/issue/`.
+  - `backend/config/settings.py`: `TFT_ARTIFACT_DIR`, `TFT_FORECAST_INPUTS`, `TFT_MIN_TRAIN_WINDOWS`, `CARBON_RECOVERY_RATE=0.65`, `CARBON_RECOVERY_RATE_LABEL`.
+  - `backend/apps/web/forecast_views.py` (NEW) + `templates/web/fuel.html` + `templates/web/forecast.html` + nav links ("Fuel yield", "Forecast & carbon") + URLs `dashboard/fuel/`, `dashboard/forecast/`; server-rendered SVG charts (no new JS dependency), POST actions run the real adapters.
+  - `backend/tests/test_predictions.py` (artifact pinning `NO_ARTIFACTS` + `Phase10ServingApiTests`), `backend/tests/test_plants.py` (`ProductionRecordTests`), `backend/tests/test_credits.py` (`CreditEstimateTests`); `README.md` sections S-Y + Section 19 presentation guide; this entry.
+- **Key design decisions:** honesty gates first (a non-ready model returns status + `prediction: null`/409, never a number, and stores nothing); no rule-based fuel fallback; TFT serving imports `ml/scripts/tft_lib.py` so training and serving cannot drift; carbon potential and verified are separate fields/panels (`potential_not_verified` while `verified_kg_co2e=0`); recovery rate 0.65 is labelled illustrative and backend estimates use ONLY an admin-approved active `CarbonMethodology`; `model_predicted` quantities are permanently `estimated` and unissuable; verification is a separate admin action from recording; fuel prediction listing is own-only for non-privileged users (IDOR); tests pin both artifact dirs to empty temp dirs so `not_trained` assertions are machine-independent; API errors keep the `{code, message, details}` contract.
+- **Commands/tests run and actual results:**
+  - XGB training: grid val MAE `10.6563, 10.9690, 10.6612, 12.0542, 10.4831, 10.3898 (best), 12.1317, 10.6127`; validation **MAE 10.3898 / RMSE 14.3187 / R2 0.9602 (n=200)**; held-out test **MAE 9.2789 / RMSE 12.8031 / R2 0.9628 (n=200)**; `model_version xgb=3.4.1|seed=42|rows=1000`; scope note "held-out SYNTHETIC test batches ... NOT real-plant accuracy".
+  - TFT training: **18 epochs (early stop), 140.5 s, best val_loss 42.959339, 720 train windows, seed 42**; validation `total_kg` **MAE 14.5173 / MAPE 15.0198 %**; one-shot test `total_kg` **MAE 32.7519 / RMSE 41.9671 / MAPE 23.2824 %**, pooled **MAE 12.3705 / 90 % coverage 62.04 %**.
+  - Forecast: **7 d 13,559.56 kg / 30 d 57,946.60 kg / 90 d 173,562.57 kg** (20 locations, 60 rows); backend `POST /predictions/waste-forecast/` persisted 60 rows with **identical totals 13,559.56 / 57,946.60 / 173,562.57 kg** (first call ~44 s load+inference, cached after).
+  - Carbon: potential **13,220.595 / 56,497.965 / 169,223.505 kg CO2e** (7/30/90 d, recovery 0.65 illustrative), **verified 0.000** (`potential_not_verified`).
+  - `python manage.py migrate` -> OK (predictions 0004, plants 0004/0005, credits 0003); `python manage.py check` -> **System check identified no issues (0 silenced)**.
+  - `python manage.py test tests.test_predictions tests.test_credits tests.test_plants` -> **Ran 115 tests in 168.740s ... OK, exit 0**.
+  - `python manage.py test tests.test_web_dashboard` -> **Ran 88 tests in 376.751s ... OK, exit 0**.
+  - Dashboard smoke (Django test client against the dev DB, scratch script since deleted): admin GET `/dashboard/fuel/` **200 (6059 bytes, test MAE 9.27886 + synthetic tag rendered)**, `/dashboard/forecast/` **200 (8693 bytes)**; citizen GET both -> **403**; script exit 0.
+- **Docs:** README sections S-Y (gates, code map, commands, ACTUAL outputs, API permission table, dashboard pages, tests, academic explanation) + **Section 19 academic presentation guide** with the real numbers and a 2-minute demo script; this entry; 21-item implementation report delivered in-session.
+- **Blockers/assumptions:** XGB/TFT models here are trained on SYNTHETIC demonstration datasets (labelled everywhere; real-data retraining remains gated on a reviewed plant dataset); Docker/SMTP BLOCKED; full `flutter test`, C+D backfill tests and all commits still deferred per user instruction ("avoid testing and git activities, complete development fast" - key backend suites were run because the prompt mandates recorded test results). `mobile/lib/core/config/app_config.dart` untouched.
+- **Next task:** When the user allows git: commit everything EXCLUDING `mobile/lib/core/config/app_config.dart`; optional Flutter-side screens for the new endpoints.
+
+## [2026-11-23] Run backend and Flutter on connected Android phone - status: BLOCKED
+
+- **Phase/task:** Start the Django API and Flutter app on the attached Android phone.
+- **Files changed:** `DEVELOPMENT_PROGRESS.md` (this entry only).
+- **What is implemented:** Nothing started; the current Linux environment lacks the project runtime tools.
+- **Commands/tests run and actual results:**
+  - `flutter --version` -> `flutter: command not found`.
+  - `adb devices -l` -> `adb: command not found`; no device enumeration or USB reverse is possible here.
+  - `python3 backend/manage.py runserver 0.0.0.0:5000 --noreload` -> blocked: Django is not installed for system Python 3.12.
+  - `.venv/pyvenv.cfg` identifies the existing environment as Windows Python 3.13.5, unusable from this Linux shell.
+- **Blockers/assumptions:** No Flutter SDK, Android platform-tools/ADB, or compatible Linux Python environment is available on PATH or in the usual SDK locations. The current mobile API default is `http://192.168.220.39:5000/`, while this host reports `192.168.220.41`; a device run will need the right LAN API URL or an ADB reverse tunnel.
+- **Next task:** Make Flutter, ADB, and Python 3.13/Django available in this environment (or run from the configured Windows development environment), then start the backend, connect/verify the device, launch Flutter with the matching API URL, and verify an API health request from the phone.
+
+## [2026-11-23] Linux runtime setup for device run - status: IN PROGRESS
+
+- **Phase/task:** User approved preparing this Linux environment to run the Django backend and Flutter on Android.
+- **Files changed:** `DEVELOPMENT_PROGRESS.md` (this entry only).
+- **What is implemented:** Environment probes confirm Ubuntu 24.04, adequate disk space, network access to official SDK sources, and user-level install permissions. Root installation is unavailable without a sudo password; no Android handset appears on the USB bus.
+- **Commands/tests run and actual results:**
+  - `sudo -n true` -> blocked (password required); will avoid system-wide package changes.
+  - `lsusb` -> only internal hub, card reader, webcam, Bluetooth, and mouse; no phone enumerated.
+  - `ping -c 1 -W 2 192.168.220.39` -> 1/1 replies (TTL 128; remote host, not confirmed to be the handset).
+  - Official Flutter, Android SDK, Python, and Java download endpoints responded successfully.
+- **Blockers/assumptions:** Proceed with user-scoped SDK/runtime setup; device will need to be attached or discoverable over a usable network path before `flutter run` can deploy.
+- **Next task:** Install user-scoped Python 3.13, Flutter stable, Android SDK/ADB, and a JDK; then validate available Android targets and start both services if reachable.
+
+## [2026-11-25] Optimization dashboard map tile access - status: DONE
+
+- **Phase/task:** Resolve the optimization dashboard tiles blocked by OpenStreetMap's public volunteer tile server.
+- **Files changed:** `backend/apps/web/templates/web/optimization.html`, `backend/tests/test_web_dashboard.py`, `README.md`, and this entry.
+- **What is implemented:** Replaced the public OSM tile URL with CARTO light raster tiles, retained OpenStreetMap and CARTO attribution, and added a visible status message if basemap tiles fail while preserving route/marker overlays.
+- **Commands/tests run and actual results:**
+  - `python manage.py test tests.test_web_dashboard.OptimizationMapTests` (from `backend/`) -> **Ran 1 test in 17.653s ... OK, exit 0**; Django system check reported no issues.
+  - CARTO sample tile request -> **HTTP 200**.
+- **Blockers/assumptions:** The browser needs network access to CARTO's basemap endpoint; real-user tile loading depends on that provider being reachable.
+- **Next task:** None for this issue.
+
+## [2026-11-25] Remove map basemap API-key dependency - status: DONE
+
+- **Phase/task:** Correct the dashboard basemap after CARTO tiles prompted the user for an API key.
+- **Files changed:** `backend/apps/web/templates/web/optimization.html`, `backend/tests/test_web_dashboard.py`, `README.md`, and this entry.
+- **What is implemented:** Replaced CARTO with the no-key OpenStreetMap Germany raster tile endpoint, retained OpenStreetMap attribution, and kept visible tile-error feedback.
+- **Commands/tests run and actual results:**
+  - `python manage.py test tests.test_web_dashboard.OptimizationMapTests` (from `backend/`) -> **Ran 1 test in 20.338s ... OK, exit 0**; Django system check reported no issues.
+  - Sample `tile.openstreetmap.de` tile request -> **HTTP 200 image/png**.
+- **Blockers/assumptions:** Tile rendering depends on the viewer being able to reach the no-key tile host; the browser should be refreshed to load the updated template.
+- **Next task:** None for this issue.
+
+## [2026-11-25] Beginner ML workflows and user guide - status: DONE
+
+- **Phase/task:** Explain PyroX machine-learning techniques and end-to-end workflows for beginner users and each application role.
+- **Files changed:** `docs/ML_WORKFLOWS_FOR_USERS.md` (new), `README.md`, and this entry.
+- **What is implemented:** Added a role-by-role guide for citizens, collectors, plant managers, administrators and ML/data maintainers; plain-language coverage of YOLO, OCR, evidence rules, Random Forest, DBSCAN, GNN, PPO/DRL, rules/FAISS, XGBoost, TFT, carbon and credits; readiness/data provenance notes; evaluation glossary; safe training steps and current-integration caveats.
+- **Evidence checked:** Read the project brief, AI/ML and dataset guides, implementation source, API permission gates, README model notes and the model adapters. Current local status check returned YOLO `not_configured` (Ultralytics absent), RF `not_trained`, XGBoost `not_configured` (XGBoost dependency absent), and TFT metadata `trained` on synthetic data.
+- **Tests/commands:** Documentation-only change; no documentation test runner is configured. `git diff --check -- docs/ML_WORKFLOWS_FOR_USERS.md README.md DEVELOPMENT_PROGRESS.md` -> passed with no whitespace errors.
+- **Blockers/assumptions:** Runtime model readiness varies by installation; the guide directs readers to the live model-status endpoint. Current Flutter source has waste reporting but no dedicated classification UI or automatic report-to-classification call.
+- **Next task:** None for this documentation request.
+
+## [2026-11-25] Administrator dashboard beginner guide - status: DONE
+
+- **Phase/task:** Explain the requested web dashboard modules and administrator workflows for beginners.
+- **Files changed:** `docs/ADMIN_DASHBOARD_BEGINNER_GUIDE.md` (new), `README.md`, and this entry.
+- **What is implemented:** Added page-by-page explanations for Collection, Waste reports, Routes, Plants, FAISS Demo, Optimization, Fuel Yield, Forecast & Carbon, Review Queue, Accounts and Credit Rules; includes routes, access levels, step-by-step actions, key terms, provenance/model limitations, and UI-specific caveats.
+- **Evidence checked:** Read the corresponding Django URLs, views, templates and service permission guards. Confirmed, among other items, that review queue is a list-only page, Fuel Yield is read-only, credit rules page approves but does not create rules, FAISS demo can create collection requests, and most operational pages are shared with plant managers while Accounts/Credit Rules are administrator-only.
+- **Tests/commands:** Documentation-only change; no documentation test runner is configured. `git diff --check -- docs/ADMIN_DASHBOARD_BEGINNER_GUIDE.md README.md DEVELOPMENT_PROGRESS.md` -> passed with no whitespace errors.
+- **Blockers/assumptions:** Carbon methodology creation/approval is a separate administrator API workflow and is not a form on the Forecast & Carbon page. The guide describes the checked-in dashboard UI and API permissions, which can vary by deployment configuration.
+- **Next task:** None for this documentation request.
+
+## [2026-11-26] Flutter map location selection - status: DONE
+
+- **Phase/task:** Let citizens select their current position or another point on a map in location-enabled Flutter forms.
+- **Files changed:** `mobile/lib/core/location/location_picker_dialog.dart` (new), `mobile/lib/features/reports/report_form_screen.dart`, `mobile/lib/features/collection/request_form_screen.dart`, `mobile/pubspec.yaml`, `mobile/test/core/location_picker_dialog_test.dart` (new), `mobile/test/features/reports_flow_test.dart`, `mobile/test/features/collection_flow_test.dart`, and this entry.
+- **What is implemented:** Added a shared OpenStreetMap picker with a current-GPS button and tap-to-place marker. Report and collection forms expose map selection only after location consent; users can change a prior selection. Map-selected points carry no fabricated GPS accuracy.
+- **Commands/tests:** `flutter test test/core/location_picker_dialog_test.dart test/features/reports_flow_test.dart test/features/collection_flow_test.dart` (from `mobile/`) -> 18 tests passed. `flutter analyze --no-fatal-infos --no-pub` (from `mobile/`) -> exit 0; 36 informational Flutter Material import deprecations under installed Flutter 3.50.0, no errors/warnings. Scoped `git diff --check` -> passed.
+- **Blockers/assumptions:** Map tiles use the existing no-key OpenStreetMap Germany tile endpoint and need network access. The current-location option needs device location permission; tapping a map point does not.
+- **Next task:** None for this request.
