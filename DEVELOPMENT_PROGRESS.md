@@ -1743,3 +1743,13 @@ results. - Blockers/assumptions. - Exact next task.
 - **Commands/tests:** `flutter test test/core/location_picker_dialog_test.dart test/features/reports_flow_test.dart test/features/collection_flow_test.dart` (from `mobile/`) -> 18 tests passed. `flutter analyze --no-fatal-infos --no-pub` (from `mobile/`) -> exit 0; 36 informational Flutter Material import deprecations under installed Flutter 3.50.0, no errors/warnings. Scoped `git diff --check` -> passed.
 - **Blockers/assumptions:** Map tiles use the existing no-key OpenStreetMap Germany tile endpoint and need network access. The current-location option needs device location permission; tapping a map point does not.
 - **Next task:** None for this request.
+
+
+## [2026-11-27] Flutter registration check - status: DONE
+
+- **Phase/task:** Check the Flutter registration flow and run its registration test plus the backend registration tests.
+- **Files changed:** `mobile/lib/features/auth/register_screen.dart` (stable field keys), `mobile/test/features/auth_flow_test.dart` (select the registration form fields explicitly), and this entry.
+- **What is implemented:** The registration UI and repository send email, password, first name and last name, then sign in and fetch the new user's profile. The widget test previously matched multiple email/password fields because the login screen remains behind the pushed registration route. Added registration field keys and changed the test to target those fields directly.
+- **Commands/tests run and actual results:** `myenv/bin/python manage.py test tests.test_auth` -> **18 tests passed**. Flutter 3.50.0 / Dart 3.14.0 copied to `/tmp` because the installed SDK directory is read-only; with `--no-version-check`, `flutter test --no-pub test/features/auth_flow_test.dart --plain-name 'register flow creates the account and signs in'` -> **1 test passed**; `flutter analyze --no-fatal-infos --no-pub` -> **No issues found**. `git diff --check -- mobile/lib/features/auth/register_screen.dart mobile/test/features/auth_flow_test.dart DEVELOPMENT_PROGRESS.md` -> passed.
+- **Blockers/assumptions:** The sandbox blocks Flutter test-runner loopback sockets, so the widget test ran with approved socket access. No live user/account was created; backend registration was covered by the automated tests. Flutter CLI reported the SDK's 3.50.0 stable / Dart 3.14.0, differing from the project's pinned target versions.
+- **Next task:** None for this request.

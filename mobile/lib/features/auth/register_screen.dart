@@ -85,6 +85,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       children: [
                         Expanded(
                           child: AppTextField(
+                            key: const Key('registerFirstName'),
                             label: 'First name',
                             controller: _firstNameController,
                             autofillHints: const [AutofillHints.givenName],
@@ -101,6 +102,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: AppTextField(
+                            key: const Key('registerLastName'),
                             label: 'Last name',
                             controller: _lastNameController,
                             autofillHints: const [AutofillHints.familyName],
@@ -118,6 +120,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 16),
                     AppTextField(
+                      key: const Key('registerEmail'),
                       label: 'Email',
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -133,6 +136,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 16),
                     AppTextField(
+                      key: const Key('registerPassword'),
                       label: 'Password',
                       controller: _passwordController,
                       obscureText: true,
@@ -152,6 +156,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 16),
                     AppTextField(
+                      key: const Key('registerPasswordConfirmation'),
                       label: 'Confirm password',
                       controller: _confirmController,
                       obscureText: true,

@@ -237,23 +237,38 @@ void main() {
     expect(find.text('Join PyroX'), findsOneWidget);
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'First name'),
+      find.descendant(
+        of: find.byKey(const Key('registerFirstName')),
+        matching: find.byType(TextFormField),
+      ),
       'New',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Last name'),
+      find.descendant(
+        of: find.byKey(const Key('registerLastName')),
+        matching: find.byType(TextFormField),
+      ),
       'User',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Email'),
+      find.descendant(
+        of: find.byKey(const Key('registerEmail')),
+        matching: find.byType(TextFormField),
+      ),
       'new@user.dev',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Password'),
+      find.descendant(
+        of: find.byKey(const Key('registerPassword')),
+        matching: find.byType(TextFormField),
+      ),
       'Str0ng-Passw0rd!',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Confirm password'),
+      find.descendant(
+        of: find.byKey(const Key('registerPasswordConfirmation')),
+        matching: find.byType(TextFormField),
+      ),
       'Str0ng-Passw0rd!',
     );
 
