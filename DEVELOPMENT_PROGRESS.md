@@ -28,7 +28,7 @@ DONE (Samsung SM A336E, Android 16 - full module walkthrough +
 decimal-fix flows verified end-to-end on 2026-11-18, see the
 [2026-11-18] entry); Docker build remains BLOCKED (no Docker) --
 recorded as BLOCKED, never PASS.\
-**Last updated:** 2026-11-21\
+**Last updated:** 2026-11-30\
 **Rule:** Update this file during every development session. Never mark
 a task DONE without implementation, integration, tests and
 documentation.
@@ -44,11 +44,17 @@ documentation.
 -   [x] Phase 2 Flutter foundation.
 -   [x] Phase 3 waste reporting.
 -   [x] Phase 4 YOLOv11 dataset/training/inference pipeline (real
-    checkpoint training BLOCKED on dataset -- pipeline refuses honestly).
+    checkpoint training BLOCKED on dataset -- pipeline refuses honestly;
+    the shipped seven-class polymer weights are a separate artifact
+    whose metadata is stale, see
+    `ml/artifacts/yolo11n_baseline/ARTIFACT_NOTES.md`).
 -   [x] Phase 5 OCR and hybrid decision engine (persisted job ->
     evidence -> decision API; real OCR inference verified live on a
-    rendered marking with easyocr 1.7.2; YOLO detector still BLOCKED
-    on dataset/ultralytics).
+    rendered marking with easyocr 1.7.2; YOLO now reports `ready` and
+    real polymer inference is verified live with the shipped
+    seven-class weights; the Flutter report form auto-analyses a
+    captured/selected photo and pre-selects the matching category only
+    when the decision is not unknown).
 -   [x] Phase 6 Random Forest recyclability pipeline (schema/validator/
     train/eval scripts + stateless status/assess API; real RF training
     BLOCKED on reviewed ground-truth labels -- never faked).
@@ -1753,3 +1759,86 @@ results. - Blockers/assumptions. - Exact next task.
 - **Commands/tests run and actual results:** `myenv/bin/python manage.py test tests.test_auth` -> **18 tests passed**. Flutter 3.50.0 / Dart 3.14.0 copied to `/tmp` because the installed SDK directory is read-only; with `--no-version-check`, `flutter test --no-pub test/features/auth_flow_test.dart --plain-name 'register flow creates the account and signs in'` -> **1 test passed**; `flutter analyze --no-fatal-infos --no-pub` -> **No issues found**. `git diff --check -- mobile/lib/features/auth/register_screen.dart mobile/test/features/auth_flow_test.dart DEVELOPMENT_PROGRESS.md` -> passed.
 - **Blockers/assumptions:** The sandbox blocks Flutter test-runner loopback sockets, so the widget test ran with approved socket access. No live user/account was created; backend registration was covered by the automated tests. Flutter CLI reported the SDK's 3.50.0 stable / Dart 3.14.0, differing from the project's pinned target versions.
 - **Next task:** None for this request.
+
+## [2026-11-27] Full local run: Flutter citizen/collector + web manager/admin - status: DONE
+
+- **Phase/task:** Run the whole project locally end-to-end and fix the errors found: citizen and collector roles in the Flutter app, plant manager and administrator roles in the Django web dashboard.
+- **Files changed:** `backend/tests/test_waste_reports.py` (category expectation updated to 8 incl. `lldpe`), `backend/tests/test_optimization.py` (`ArtifactDirMixin` now also isolates `FAISS_INDEX_DIR`), `mobile/lib/core/config/app_config.dart` (default API base URL now `http://10.0.2.2:8010/`), `mobile/lib/features/collection/route_detail_screen.dart` (`Expanded` around the feasibility label, plus `dart format`), `mobile/test/features/auth_flow_test.dart` (pump frame count 10 -> 40, plus `dart format`), `mobile/pubspec.lock` (from `flutter pub get`), `backend/db.sqlite3` (local demo data/password state only), and this entry.
+- **What is implemented/fixed:** Installed the missing Python dependencies (`faiss-cpu`, `scikit-learn`, `torch`, `torch-geometric`, `stable-baselines3`, etc.) so the dashboard/API import path no longer fails; ran migrations and the idempotent demo seeds; reset the four demo account passwords to the documented `DemoPass2026!`; verified API login + `/me/` and role endpoints for all four roles; verified the web dashboard for administrator (all 11 pages) and plant manager (manager pages 200, administrator-only pages 403); built and launched the Flutter app on the physical SM A336E over `adb reverse tcp:8010`; walked citizen (home, reports list/detail, report form, collection list/detail, statistics, plants list/detail, EcoCredits) and collector (home, routes list/detail, report review, collection requests) screens with live backend data; fixed the route-detail `RenderFlex` overflow by making the feasibility text flexible. The full backend run also exposed a test-isolation bug: `PipelineIntegrationTests` rebuilt the FAISS index into the real tracked `backend/artifacts/faiss/` directory (count 35 -> 0); the mixin now points `FAISS_INDEX_DIR` at the temp dir, the tracked artifact was restored, and the affected classes were re-run with the artifact left untouched.
+- **Commands/tests run and actual results:**
+  - `python -m pip install -r requirements\requirements.txt` -> `Successfully installed ... faiss-cpu-1.16.0 ... scikit-learn-1.9.1 ... torch-2.15.0 ...` (dependency install only).
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py migrate --noinput` -> migrations applied; `python manage.py seed_demo` and `seed_faiss_demo` -> completed idempotently.
+  - API smoke (PowerShell, real HTTP): login + `/me/` for citizen/collector/manager/admin -> 200 with the expected roles; citizen `/waste-reports/`, `/collection-requests/`, `/analytics/summary/`, `/credits/account/` -> 200; collector `/collection-requests/`, `/routes/`, `/waste-reports/` -> 200; manager `/plants/`, `/analytics/summary/`, `/plants/recommend/` -> 200; admin `/analytics/summary/`, `/system/model-status/` -> 200.
+  - Web dashboard in the browser at `http://127.0.0.1:8010/dashboard/`: administrator login -> overview plus all 11 section pages loaded with correct titles and no 500s; plant-manager login -> dashboard pages loaded, `/dashboard/users/` correctly returned 403.
+  - `flutter analyze` (from `mobile/`) -> `No issues found!`
+  - `flutter test` (from `mobile/`) -> **64 tests passed**.
+  - `python manage.py test --verbosity 1` (from `backend/`) -> **Ran 606 tests in 730.460s / OK**.
+  - `python manage.py test tests.test_optimization.GnnStageTests tests.test_optimization.DrlTrainingTests tests.test_optimization.PipelineIntegrationTests` -> **Ran 12 tests in 32.399s / OK**; `git status backend/artifacts` -> clean (no artifact modification), `plants_meta.json` still count 35.
+  - Device smoke: `flutter run -d RZCT402G2WT --dart-define=API_BASE_URL=http://127.0.0.1:8010` -> app installed/launched; citizen and collector walkthroughs rendered real API data; after the fix the run log contains no `EXCEPTION`, `RenderFlex` or `overflowed` entries.
+- **Blockers/assumptions:** SQLite (`backend/db.sqlite3`) is the active database because `.env` does not set `DATABASE_ENGINE`; PostgreSQL remains available by configuration. The device reaches the host through `adb reverse tcp:8010 tcp:8010` and the explicit `--dart-define` URL; production must use HTTPS. The route detail still reports the honestly-labelled nearest-neighbour baseline (e.g. 16774.5 km on the seeded demo route), not a real road route. The unrelated unstaged `.env.example` deletion present in the working tree was left untouched.
+- **Next task:** None for this request.
+
+## [2026-11-27] Collector route map on OpenStreetMap (flutter_map) - status: DONE
+
+- **Phase/task:** Show collector routes on a real map in the Flutter app using `flutter_map` + OpenStreetMap, with no Google Maps API key.
+- **Files changed:** `mobile/lib/features/collection/route_detail_screen.dart` (the `CustomPaint` schematic is replaced by a `FlutterMap` with an OSM `TileLayer`, numbered stop markers in visit order, a `Polyline` through the stored coordinates, a fitted camera, OSM attribution, an honest straight-segment caption, origin handling and a no-coordinate empty state; stat values scale down instead of wrapping), `mobile/test/features/collection_flow_test.dart` (map assertions, a no-coordinate honesty test, and a scroll helper that drags below the map so the map pan gesture does not swallow it), `mobile/android/app/src/main/AndroidManifest.xml` (`INTERNET` permission in every build type), and this entry.
+- **What is implemented:** The collector route detail now opens on a real OpenStreetMap background with numbered circular markers for every stop that has stored coordinates (red when the time window is missed), a polyline in visit order, a camera fitted to the stored coordinates, OpenStreetMap attribution, and a caption that says the line is straight segments between stored coordinates -- not a road route. A recorded origin is pinned only when it is near the stops and not already one of them; the seeded routes record the first stop as the origin, so the map says "Recorded start point is at stop 1" instead of drawing a duplicate pin. Stops without coordinates are skipped and counted, and a route with no coordinates shows an honest placeholder instead of invented points. Route #1 remains a world-scale view because its stored stops really are in Mexico and India; no coordinates were invented.
+- **Evidence checked:** Real collector API data: route #1 has 2 stops, 16,774.5 km, origin at stop 1 (Mexico -> Kerala); route #2 has 20 stops, 105.1 km, origin at stop 1 (Kerala). On the SM A336E, route #2 rendered OSM tiles with markers 1-20, the polyline and the origin note; route #1 rendered the world view with markers 1-2 and the honest caption. The run log contained no `EXCEPTION`, `RenderFlex` or `overflowed` entries.
+- **Commands/tests run and actual results:**
+  - `dart format lib\features\collection\route_detail_screen.dart test\features\collection_flow_test.dart` -> formatted.
+  - `flutter analyze --no-pub` -> **No issues found!**
+  - `flutter test --no-pub` -> **65 tests passed** (64 before this change plus the new no-coordinate map test).
+  - `flutter run -d RZCT402G2WT --dart-define=API_BASE_URL=http://127.0.0.1:8010` -> built/installed the debug APK; collector Routes -> Route #1 and Route #2 both rendered the map with no runtime exceptions.
+  - `git -c core.whitespace=cr-at-eol diff --check` -> clean. Plain `git diff --check` only reports the committed CRLF line endings of `AndroidManifest.xml` (the file is stored with CRLF in the index); there are no real trailing spaces.
+- **Blockers/assumptions:** OSM tiles need network access and attribution (both present); the public OSM tile service is suitable for development/demo but production should self-host or use a proper tile provider. The polyline is straight segments, not road geometry; real road routing would need a routing engine (OSRM/Valhalla or a keyed service). The map is not cached for offline use. The route #1 distance/time remain the honestly-labelled nearest-neighbour baseline from the seeded data.
+- **Next task:** Optional: add an "Open in Google Maps" handoff via `url_launcher` for turn-by-turn navigation, and/or a routing engine for real road geometry.
+
+## [2026-11-30] Photo-driven plastic identification in the report form - status: DONE (device smoke BLOCKED)
+
+- **Phase/task:** Identify the plastic type from a captured or selected report photo with the shipped YOLO11 weights and auto-select the matching waste category in Flutter.
+- **Files changed:** `backend/ai/decision.py`, `backend/ai/yolo_adapter.py`, `backend/requirements/requirements.txt`, `backend/tests/test_decision_engine.py`, `backend/tests/test_ai_adapter.py`, `mobile/lib/features/reports/classification_models.dart` (new), `mobile/lib/features/reports/report_form_screen.dart`, `mobile/lib/features/reports/reports_repository.dart`, `mobile/test/features/reports_flow_test.dart`, `ml/artifacts/yolo11n_baseline/ARTIFACT_NOTES.md` (new), `docs/DECISIONS.md` (D-026), `docs/ML_WORKFLOWS_FOR_USERS.md`, `ml/requirements.txt`, `CHANGELOG.md`, and this entry.
+- **What is implemented:**
+  - The report form sends every captured or selected photo to `POST /api/v1/classifications/`, shows a loading state, the detector labels/confidence, OCR text/resin code, evidence status and model version, and offers retry after a failure.
+  - The matching seeded category is pre-selected only when `is_unknown=false` and the evidence is `consistent` or `incomplete`; low-confidence, conflicting, unavailable and no-detection results are shown honestly with manual override (and an explicit "Use suggested category" action for a non-auto result). A classification failure never blocks submitting the report.
+  - The decision engine normalizes the shipped detector's numbered labels (`1-PET` ... `7-OTHER`) to resin codes, treats `OTHER` as broad plastic that cannot corroborate a specific polymer, adds visual-vs-OCR and visual-vs-declared conflicts, and no longer treats a hardcoded class id as "non-plastic".
+  - The YOLO adapter derives `model_version` from the actual weights SHA-256 (`best.pt@42425d04ea02`) instead of the stale metadata; `ultralytics`, `torchvision` and `easyocr` are pinned as backend runtime dependencies.
+  - Phone-width fixes in the report form: long camera filenames ellipsize and dropdowns use `isExpanded` so a 384 dp layout does not overflow.
+- **Commands/tests run and actual results:**
+  - `python manage.py test tests.test_decision_engine tests.test_ai_adapter` (from `backend/`) -> **Ran 61 tests ... OK** (targeted run before the final full suite).
+  - `python manage.py test --verbosity 1` (from `backend/`) -> **Ran 614 tests in 776.784s ... OK, exit 0** (606 tests before this change).
+  - `flutter analyze` (from `mobile/`) -> **No issues found!**
+  - `flutter test test\features\reports_flow_test.dart` (from `mobile/`) -> **12 tests passed**, including auto-selection, low-confidence suggestion, failure-does-not-block and the phone-width regression.
+  - `flutter test` (from `mobile/`) -> **69 tests passed** (65 before this change).
+  - Live API after restart: clear PET photo -> **201**, `predicted_category=PET`, `visual_polymer_code=PET`, `is_unknown=false`, `model_version=yolo=best.pt@42425d04ea02|ocr=easyocr==1.7.2`; borderline PP photo -> **201**, `predicted_category=PP`, `visual_polymer_code=PP`, `is_unknown=true`, `unknown_reason=low_confidence`, `needs_human_review=true`.
+  - `git -c core.whitespace=cr-at-eol diff --check` -> clean.
+- **Blockers/assumptions:** Physical-device smoke is **BLOCKED**: `adb devices -l` reports no devices after the SM A336E disconnected following the APK install, so photo -> analysis -> auto-selected category -> submit is not verified on hardware. The shipped weights are a real seven-class polymer detector, but `run_metadata.json` and the checked-in `data.yaml` still describe the earlier two-class run, so the weights cannot be reproduced as-is (see `ml/artifacts/yolo11n_baseline/ARTIFACT_NOTES.md`). No training data exists for LLDPE, so the detector cannot output it, and backend OCR/declared-resin matching does not currently include LLDPE. Predictions are model estimates, not laboratory identification.
+- **Next task:** Reconnect the phone, run `adb reverse tcp:8010 tcp:8010`, launch with `--dart-define=API_BASE_URL=http://127.0.0.1:8010`, and verify photo -> analysis -> auto-selected category -> submit with no overflow; later, build a reviewed seven-class polymer dataset (including LLDPE if required) and retrain.
+
+## [2026-11-30] Backend YOLO `best.pt` loading + OCR-independent detection - status: DONE (device UI smoke not run)
+
+- **Phase/task:** Load the user's trained seven-class YOLO11 weights from `backend/ml/artefacts/models/best.pt`, run real inference on uploaded photos, expose detector availability separately from optional OCR, and fix the Flutter report-form status/result UI.
+- **Root causes fixed:**
+  - The backend default still pointed at the repo-level training artifact (`ml/artifacts/yolo11n_baseline/weights/best.pt`), and relative paths were resolved against the repo root, so the weights the user placed under `backend/ml/artefacts/models/` were never read.
+  - `run_classification()` constructed a new `YoloDetector` (and OCR adapter) for every upload, so the Ultralytics model was not cached per process.
+  - Detector load failures were not distinguished from a missing file and the actual exception was not surfaced; the Flutter message treated "YOLO not ready" and "OCR not configured" as one condition.
+  - `OCR_ENABLED` existed in `.env` but was never read by the backend.
+- **Files changed:** `backend/ai/yolo_adapter.py`, `backend/ai/ocr_adapter.py`, `backend/apps/classification/services.py`, `backend/apps/classification/serializers.py`, `backend/apps/classification/management/commands/check_yolo.py` (new), `backend/apps/predictions/services.py`, `backend/config/settings.py`, `.env`, `.gitignore`, `backend/ml/artefacts/models/README.md` (new), `backend/tests/test_ai_adapter.py`, `backend/tests/test_ocr_adapter.py`, `backend/tests/test_classification_api.py`, `backend/tests/test_predictions.py`, `mobile/lib/features/reports/classification_models.dart`, `mobile/lib/features/reports/report_form_screen.dart`, `mobile/test/features/reports_flow_test.dart`, `docs/DECISIONS.md` (D-027), `docs/ML_WORKFLOWS_FOR_USERS.md`, `ml/README.md`, `README.md`, `CHANGELOG.md`, and this entry.
+- **What is implemented:**
+  - Default `YOLO_WEIGHTS_PATH=BASE_DIR/ml/artefacts/models/best.pt`; `YOLO_FALLBACK_WEIGHTS_PATH=.../last.pt` is used only when `best.pt` is missing. Relative paths resolve against `backend/`; an absolute path is used as-is. The legacy repo-root path is accepted only when the backend-root file does not exist.
+  - One `YoloDetector` per process (`lru_cache` keyed by path/confidence/fallback); the Ultralytics `YOLO` object is loaded lazily once behind an `RLock` and reused. Load and inference exceptions are logged with the real type/message and reported as `error` with that detail.
+  - The actual class map is read from the model: zero-based `0..6` -> `1-PET`, `2-HDPE`, `3-PVC`, `4-LDPE`, `5-PP`, `6-PS`, `7-OTHER`. No class numbering is assumed in application code.
+  - OCR is independent: `OCR_ENABLED=false` or missing easyocr reports OCR `not_configured`; OCR crashes are caught and the YOLO decision still persists. No OCR text is fabricated.
+  - The API keeps its existing fields and adds derived read-only fields: `detection_available`, `ocr_available`, `detection_model`, `detection_confidence`, `yolo_detail`, `ocr_detail`. Adapter details are stored in the existing `decision` JSON (no migration/schema change). `/system/model-status/` reports YOLO with its real weights name/version plus a separate optional OCR row.
+  - Flutter shows "AI plastic detection available · best.pt", the predicted polymer and raw confidence; OCR unavailable is a separate visual-only note. The detector-unavailable warning includes the server detail and leaves manual category selection available. The "model prediction, not laboratory identification" warning is unchanged.
+- **Commands/tests run and actual results:**
+  - `python manage.py check_yolo --json` -> `ready`, `best.pt@42425d04ea02`, classes `{0:1-PET ... 6:7-OTHER}`, dependencies ultralytics/torch/PIL/easyocr all true.
+  - `python manage.py check_yolo --image media/reports/1/f97da3cccca94c8fb19359a831051e85.jpg --json` -> real inference, `5-PP` confidence `0.656403`, class id `4` (zero-based), exit 0.
+  - Real pipeline with `override_settings(OCR_ENABLED=False)` on the same photo (DB transaction rolled back, stored file deleted) -> YOLO `ready`, OCR `not_configured`, `detection_available=true`, `ocr_available=false`, predicted `PP`, model `best.pt@42425d04ea02`.
+  - `YOLO_WEIGHTS_PATH`/fallback pointed at missing files -> `check_yolo` status `not_trained` with both paths in the detail, exit 1. A corrupt `.pt` -> status `error` with the real `TypeError`/`UnpicklingError` detail, exit 1.
+  - Fresh `runserver 127.0.0.1:8010 --noreload` + real HTTP register/login/upload -> 201, `yolo_status=ready`, `detection_available=true`, `detection_model=best.pt`, `detection_confidence=0.656403`, `predicted_category=PP`, `decision.yolo_model=best.pt@42425d04ea02`. OCR was also ready in this environment (`8 line(s)`), confirming the two statuses are independent. Smoke user and stored image were deleted afterwards.
+  - `python manage.py test -v 1` (from `backend/`) -> **Ran 622 tests in 656.981s / OK** (614 before this change).
+  - `flutter analyze` (from `mobile/`) -> **No issues found!**
+  - `flutter test` (from `mobile/`) -> **71 tests passed**, including the new OCR-unavailable and detector-failure report-form tests.
+- **Blockers/assumptions/notes:** Physical-device UI smoke was not run in this session (`adb devices -l` now lists the SM A336E, but no automated photo-picker flow was driven); widget tests cover the UI paths. The deployed `backend/ml/artefacts/models/best.pt` is a copy of the existing real seven-class weights (SHA-256 `42425d04ea02…`), not the COCO `yolo11n.pt`; local `.pt` files are git-ignored. Predictions remain model estimates, not laboratory identification. The smoke test touched `backend/db.sqlite3` even though its job/user rows were removed.
+- **Next task:** Optional physical-device walkthrough: `adb reverse tcp:8010 tcp:8010`, run the app with `--dart-define=API_BASE_URL=http://127.0.0.1:8010`, capture/select a photo and confirm the shown category/confidence, then submit.

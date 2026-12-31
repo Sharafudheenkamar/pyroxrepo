@@ -7,6 +7,7 @@ never require ultralytics/torch to be installed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,7 +17,7 @@ from unittest import mock
 from django.test import SimpleTestCase, override_settings
 
 from ai import Detection, DetectionResult, ModelStatus, YoloDetector
-from ai.yolo_adapter import _as_list, _image_size
+from ai.yolo_adapter import _as_list, _image_size, resolve_weights_path
 
 
 class FakeTensor:
@@ -85,7 +86,7 @@ class StatusTests(SimpleTestCase):
     def test_missing_weights_file_is_not_trained(self):
         with TemporaryDirectory() as tmp:
             missing = str(Path(tmp) / "best.pt")
-        detector = YoloDetector(weights_path=missing)
+        detector = YoloDetector(weights_path=missing, fallback_path="")
         self.assertIs(detector.status, ModelStatus.NOT_TRAINED)
         result = detector.predict(FakeImage())
         self.assertIs(result.status, ModelStatus.NOT_TRAINED)
@@ -124,17 +125,19 @@ class StatusTests(SimpleTestCase):
             self.assertEqual(detector.confidence, 0.5)
             self.assertIs(detector.status, ModelStatus.NOT_CONFIGURED)
 
-    def test_model_version_falls_back_to_weight_filename(self):
+    def test_model_version_hashes_actual_weight_file(self):
         with TemporaryDirectory() as tmp:
             weights = Path(tmp) / "best.pt"
             weights.write_bytes(b"fake-weights")
+            expected = hashlib.sha256(b"fake-weights").hexdigest()[:12]
             with mock.patch(
                 "ai.yolo_adapter._ultralytics_available", return_value=True
             ):
                 detector = YoloDetector(weights_path=str(weights))
-                self.assertEqual(detector.model_version, "best.pt")
+                self.assertEqual(detector.model_version, f"best.pt@{expected}")
 
-    def test_model_version_uses_run_metadata_hash(self):
+    def test_model_version_ignores_stale_run_metadata_hash(self):
+        """A replaced weights file must not inherit an old metadata hash."""
         with TemporaryDirectory() as tmp:
             weights = Path(tmp) / "best.pt"
             weights.write_bytes(b"fake-weights")
@@ -145,11 +148,54 @@ class StatusTests(SimpleTestCase):
             (Path(tmp) / "run_metadata.json").write_text(
                 json.dumps(metadata), encoding="utf-8"
             )
+            expected = hashlib.sha256(b"fake-weights").hexdigest()[:12]
             with mock.patch(
                 "ai.yolo_adapter._ultralytics_available", return_value=True
             ):
                 detector = YoloDetector(weights_path=str(weights))
-                self.assertEqual(detector.model_version, "best.pt@abc123def456")
+                self.assertEqual(detector.model_version, f"best.pt@{expected}")
+                self.assertNotIn("abc123def456", detector.model_version)
+
+    def test_primary_weights_are_preferred_over_fallback(self):
+        with TemporaryDirectory() as tmp:
+            best = Path(tmp) / "best.pt"
+            last = Path(tmp) / "last.pt"
+            best.write_bytes(b"best")
+            last.write_bytes(b"last")
+            detector = YoloDetector(
+                weights_path=str(best), fallback_path=str(last)
+            )
+            self.assertEqual(detector.resolved_weights_path, best.resolve())
+            self.assertEqual(detector.model_name, "best.pt")
+            self.assertTrue(detector.model_version.startswith("best.pt@"))
+
+    def test_missing_primary_falls_back_to_last_weights(self):
+        with TemporaryDirectory() as tmp:
+            best = Path(tmp) / "best.pt"
+            last = Path(tmp) / "last.pt"
+            last.write_bytes(b"last-weights")
+            with mock.patch(
+                "ai.yolo_adapter._ultralytics_available", return_value=True
+            ):
+                detector = YoloDetector(
+                    weights_path=str(best), fallback_path=str(last)
+                )
+                with self.assertLogs("ai.yolo_adapter", level="WARNING") as logs:
+                    self.assertIs(detector.status, ModelStatus.READY)
+                self.assertEqual(detector.model_name, "last.pt")
+                self.assertTrue(
+                    any("fallback" in line for line in logs.output)
+                )
+
+    def test_relative_paths_resolve_against_backend_root(self):
+        from django.conf import settings
+
+        resolved = resolve_weights_path("ml/artefacts/models/best.pt")
+        self.assertIsNotNone(resolved)
+        self.assertEqual(
+            resolved,
+            (Path(settings.BASE_DIR) / "ml/artefacts/models/best.pt").resolve(),
+        )
 
 
 class PredictionTests(SimpleTestCase):
@@ -186,7 +232,7 @@ class PredictionTests(SimpleTestCase):
         self.assertAlmostEqual(first.confidence, 0.91)
         self.assertEqual(first.bbox_xyxy, (10.0, 20.0, 110.0, 220.0))
         self.assertEqual(result.image_size, (64, 48))
-        self.assertEqual(result.model_version, "best.pt")
+        self.assertTrue(result.model_version.startswith("best.pt@"))
         # conf threshold and image were forwarded to the predictor
         self.assertEqual(len(predictor.calls), 1)
         self.assertIsInstance(predictor.calls[0]["source"], FakeImage)
@@ -253,6 +299,56 @@ class PredictionTests(SimpleTestCase):
         result = detector.predict(FakeImage())
         self.assertIs(result.status, ModelStatus.ERROR)
         self.assertIn("weights unreadable", result.detail)
+        # The load failure is remembered (actual error, no vague status).
+        self.assertIs(detector.status, ModelStatus.ERROR)
+        self.assertIn("weights unreadable", detector.status_detail())
+
+    def test_model_is_loaded_once_and_reused(self):
+        predictor = FakePredictor(
+            results=one_box_result({0: "1-PET"}),
+            names={0: "1-PET"},
+        )
+        calls: list[str] = []
+
+        def factory(path):
+            calls.append(path)
+            return predictor
+
+        detector = YoloDetector(
+            weights_path=self.weights_path, predictor_factory=factory
+        )
+        detector.predict(FakeImage())
+        detector.predict(FakeImage())
+        detector.predict(FakeImage())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(predictor.calls), 3)
+
+    def test_seven_class_map_is_zero_based(self):
+        names = {
+            0: "1-PET",
+            1: "2-HDPE",
+            2: "3-PVC",
+            3: "4-LDPE",
+            4: "5-PP",
+            5: "6-PS",
+            6: "7-OTHER",
+        }
+        boxes = FakeBoxes(
+            cls=FakeTensor([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+            conf=FakeTensor([0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3]),
+            xyxy=FakeTensor([[0, 0, 1, 1]] * 7),
+        )
+        predictor = FakePredictor(
+            results=[SimpleNamespace(boxes=boxes, names=names)], names=names
+        )
+        detector = self._ready_detector(predictor)
+
+        self.assertEqual(detector.class_names, names)
+        result = detector.predict(FakeImage())
+        self.assertEqual(
+            [(d.class_id, d.label) for d in result.detections],
+            list(names.items()),
+        )
 
 
 class HelperTests(SimpleTestCase):

@@ -18,6 +18,80 @@ All notable project changes will be recorded here.
     strategy, Flutter state management, token strategy, background
     tasks).
 
+## \[2026-11-30\] Backend YOLO loading from `backend/ml/artefacts/models/`
+
+### Added
+
+-   `python manage.py check_yolo [--image photo.jpg] [--json]` diagnostic:
+    resolved weights path, file readability, Ultralytics/torch/PIL/EasyOCR
+    availability, real class map, optional inference and a non-zero exit
+    when the detector is unusable.
+-   Derived classification API fields `detection_available`,
+    `ocr_available`, `detection_model`, `detection_confidence`,
+    `yolo_detail` and `ocr_detail`; `/api/v1/system/model-status/` now
+    reports the real YOLO weights name/version and OCR as a separate
+    optional model row.
+-   `backend/ml/artefacts/models/README.md`; local weights in that
+    directory are git-ignored.
+
+### Changed
+
+-   Default `YOLO_WEIGHTS_PATH` is now
+    `BASE_DIR/ml/artefacts/models/best.pt` (resolved against the backend
+    root). `YOLO_FALLBACK_WEIGHTS_PATH` points at `last.pt`, used only
+    when `best.pt` is missing.
+-   The classification service caches one detector per process instead
+    of constructing a new `YoloDetector` for every upload; the adapter
+    loads the Ultralytics model once behind a lock, logs the real
+    exception on load/inference failure and reports `error` with that
+    detail.
+-   `OCR_ENABLED` is now a real setting. Disabling OCR or lacking
+    easyocr reports OCR `not_configured` while YOLO detection continues;
+    OCR crashes are isolated from detection.
+-   Flutter shows "AI plastic detection available" with the weights file
+    name, the predicted polymer and raw confidence, and a separate
+    OCR-unavailable note. The detector-unavailable warning (with the
+    server's error detail) appears only when YOLO genuinely fails;
+    manual category selection and the "model prediction, not laboratory
+    identification" warning remain.
+
+### Fixed
+
+-   A trained `best.pt` in `backend/ml/artefacts/models/` is no longer
+    reported as unavailable because the backend looked at a different
+    repo-level path or because OCR was not configured.
+
+## \[2026-11-30\] Automatic photo classification in the report form
+
+### Added
+
+-   Flutter report form now sends a captured or selected photo to
+    `POST /api/v1/classifications/`, shows the detector/OCR evidence and
+    pre-selects the matching waste category only when the backend
+    decision is not unknown.
+-   Typed classification models and `ReportsRepository.classifyImage()`
+    in the mobile app; low-confidence, conflicting and unavailable
+    results show an explicit message with retry and manual override.
+-   Narrow-phone regression test for long camera filenames and expanded
+    dropdowns in the report form.
+
+### Changed
+
+-   `backend/ai/decision.py` normalizes the shipped detector's numbered
+    polymer labels (`1-PET` ... `7-OTHER`) to resin codes, applies
+    visual-vs-OCR/declared conflict rules and no longer treats a
+    hardcoded object class as non-plastic.
+-   `backend/ai/yolo_adapter.py` derives `model_version` from the actual
+    weights file SHA-256 (`best.pt@42425d04ea02`) instead of stale
+    metadata.
+-   `ultralytics`, `easyocr` and `torchvision` pinned as backend runtime
+    dependencies; YOLO now reports `ready` and real inference is
+    verified on dataset photos.
+-   Documented the stale `run_metadata.json` and the real seven-class
+    weights in `ml/artifacts/yolo11n_baseline/ARTIFACT_NOTES.md`,
+    `docs/DECISIONS.md` (D-026) and
+    `docs/ML_WORKFLOWS_FOR_USERS.md`.
+
 ## \[2026-11-14\] Phase 11 -- Hardening and deployment
 
 ### Added

@@ -25,6 +25,7 @@ Decision rules (versioned via ``RULES_VERSION``):
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .ocr_adapter import OcrResult
@@ -42,10 +43,47 @@ DEFAULT_THRESHOLD_VERSION = "provisional-v1"
 _HEURISTIC_VISUAL_WEIGHT = 0.6
 _HEURISTIC_OCR_WEIGHT = 0.4
 
-#: Phase 4 object class map: these ids/labels mean "not a plastic
-#: object" (see docs/DATASET_ANNOTATION_GUIDE.md section 6).
-NON_PLASTIC_CLASS_IDS = frozenset({5})
-NON_PLASTIC_LABELS = frozenset({"non_plastic_unknown"})
+#: Labels that mean "not a plastic object". Class ids are deliberately
+#: NOT used here: the shipped weights expose a seven-class polymer map
+#: (``1-PET`` ... ``7-OTHER``), so a hardcoded id would misread e.g.
+#: class 5 (``6-PS``) as non-plastic.
+NON_PLASTIC_LABELS = frozenset(
+    {"non_plastic_unknown", "non-plastic", "non_plastic"}
+)
+
+#: Raw detector labels -> canonical polymer codes. The shipped YOLO
+#: weights use numbered labels (``1-PET``, ``5-PP`` ...); legacy
+#: object-only labels are accepted as well.
+_POLYMER_LABELS: dict[str, str] = {
+    "PET": "PET",
+    "PETE": "PET",
+    "HDPE": "HDPE",
+    "PVC": "PVC",
+    "LDPE": "LDPE",
+    "LLDPE": "LLDPE",
+    "PP": "PP",
+    "PS": "PS",
+    "OTHER": "OTHER",
+    "OTHER PLASTIC OBJECT": "OTHER",
+    "OTHER PLASTIC": "OTHER",
+}
+
+_LEADING_CLASS_NUMBER = re.compile(r"^\d+\s*[-_ ]\s*")
+
+
+def normalize_polymer_label(label: str | None) -> str | None:
+    """Map a detector label to a supported polymer code, or None.
+
+    ``1-PET``/``PETE`` -> ``PET``; ``7-OTHER`` and the legacy
+    ``other_plastic_object`` -> ``OTHER``. Object-level labels such as
+    ``plastic_bottle`` and ``non_plastic_unknown`` return None: they do
+    not identify a polymer.
+    """
+    if not label:
+        return None
+    text = _LEADING_CLASS_NUMBER.sub("", label.strip().upper())
+    text = text.replace("_", " ").strip()
+    return _POLYMER_LABELS.get(text)
 
 EVIDENCE_CONSISTENT = "consistent"
 EVIDENCE_CONFLICTING = "conflicting"
@@ -63,6 +101,8 @@ class HybridDecision:
     predicted_category: str
     yolo_class: str | None
     yolo_confidence: float | None
+    #: Canonical polymer code read from the detector label (or None).
+    visual_polymer_code: str | None
     ocr_text: str | None
     ocr_resin_code: str | None
     ocr_confidence: float | None
@@ -93,6 +133,7 @@ class HybridDecision:
                 if self.yolo_confidence is not None
                 else None
             ),
+            "visual_polymer_code": self.visual_polymer_code,
             "ocr_text": self.ocr_text,
             "ocr_resin_code": self.ocr_resin_code,
             "ocr_confidence": (
@@ -201,6 +242,12 @@ class HybridDecisionService:
         visual = _best_visual(yolo) if yolo is not None else None
         visual_ready = yolo is not None and yolo.status is ModelStatus.READY
         visual_plastic = visual is not None and not _is_non_plastic(visual)
+        visual_polymer = _visual_polymer(visual) if visual_plastic else None
+        # "OTHER" is a valid broad plastic class but cannot corroborate
+        # (or contradict) a specific polymer marking.
+        visual_specific = (
+            visual_polymer if visual_polymer and visual_polymer != "OTHER" else None
+        )
 
         ocr_ready = ocr is not None and ocr.status is ModelStatus.READY
         ocr_code, ocr_text, ocr_conf = _best_ocr_evidence(ocr)
@@ -215,6 +262,7 @@ class HybridDecisionService:
         base = dict(
             yolo_class=visual.label if visual else None,
             yolo_confidence=visual.confidence if visual else None,
+            visual_polymer_code=visual_polymer,
             ocr_text=ocr_text,
             ocr_resin_code=ocr_code,
             ocr_confidence=ocr_conf,
@@ -242,7 +290,7 @@ class HybridDecisionService:
 
         # --- 1) Manual confirmation wins ------------------------------
         if manual_category or manual_code:
-            predicted = manual_category or (
+            predicted = manual_category or visual_polymer or (
                 visual.label if visual else None
             ) or "unknown"
             is_unknown = predicted == "unknown"
@@ -318,6 +366,14 @@ class HybridDecisionService:
             conflicts.append(
                 f"declared {declared_code} vs OCR {ocr_code}"
             )
+        if visual_specific and ocr_code and visual_specific != ocr_code:
+            conflicts.append(
+                f"visual {visual_specific} vs OCR {ocr_code}"
+            )
+        if visual_specific and declared_code and visual_specific != declared_code:
+            conflicts.append(
+                f"visual {visual_specific} vs declared {declared_code}"
+            )
         if (
             visual
             and not visual_plastic
@@ -330,7 +386,9 @@ class HybridDecisionService:
         if conflicts:
             decision = dict(
                 base,
-                predicted_category=visual.label if visual else "unknown",
+                predicted_category=(
+                    visual_polymer or (visual.label if visual else "unknown")
+                ),
                 evidence_status=EVIDENCE_CONFLICTING,
                 is_unknown=True,
                 unknown_reason="conflicting_evidence",
@@ -346,14 +404,23 @@ class HybridDecisionService:
             return HybridDecision(**decision)
 
         # --- 4) Sources available and agreeing ------------------------
-        corroboration = bool(ocr_code or declared_code)
+        corroboration_code = ocr_code or declared_code
+        corroboration = bool(corroboration_code)
         if visual and visual_plastic and corroboration:
             confident = (visual.confidence >= threshold) or (
                 ocr_conf is not None and ocr_conf >= threshold
             )
+            # A numbered polymer detector speaks the same vocabulary as
+            # OCR; prefer it. An "OTHER" visual detection carries no
+            # polymer information, so a readable resin code is used.
+            # Legacy object-only labels keep their object category.
+            if visual_polymer is not None:
+                predicted = visual_specific or corroboration_code or visual_polymer
+            else:
+                predicted = visual.label
             decision = dict(
                 base,
-                predicted_category=visual.label,
+                predicted_category=predicted,
                 evidence_status=EVIDENCE_CONSISTENT,
                 is_unknown=not confident,
                 unknown_reason=None if confident else "low_confidence",
@@ -372,7 +439,7 @@ class HybridDecisionService:
             confident = visual.confidence >= threshold
             decision = dict(
                 base,
-                predicted_category=visual.label,
+                predicted_category=visual_polymer or visual.label,
                 evidence_status=EVIDENCE_INCOMPLETE,
                 is_unknown=not confident,
                 unknown_reason=None if confident else "low_confidence",
@@ -420,10 +487,11 @@ class HybridDecisionService:
 
 # --- helpers ---------------------------------------------------------
 def _is_non_plastic(detection) -> bool:
-    return (
-        detection.class_id in NON_PLASTIC_CLASS_IDS
-        or detection.label in NON_PLASTIC_LABELS
-    )
+    return str(detection.label).strip().lower() in NON_PLASTIC_LABELS
+
+
+def _visual_polymer(detection) -> str | None:
+    return normalize_polymer_label(detection.label)
 
 
 def _best_visual(yolo: DetectionResult | None):

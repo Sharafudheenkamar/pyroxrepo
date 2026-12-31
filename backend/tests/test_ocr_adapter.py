@@ -52,6 +52,17 @@ class StatusTests(unittest.TestCase):
         self.assertIs(adapter.status, ModelStatus.READY)
         self.assertIsNone(adapter.status_detail())
 
+    def test_disabled_by_setting_is_not_configured_and_reads_nothing(self):
+        with override_settings(OCR_ENABLED=False):
+            adapter = EasyOcrAdapter(reader_factory=lambda langs: FakeReader())
+            self.assertIs(adapter.status, ModelStatus.NOT_CONFIGURED)
+            detail = adapter.status_detail()
+            result = adapter.read(solid())
+        self.assertIn("OCR_ENABLED=false", detail)
+        self.assertIs(result.status, ModelStatus.NOT_CONFIGURED)
+        self.assertEqual(result.observations, ())
+        self.assertEqual(result.provenance, "none")
+
     def test_model_version_for_injected_reader(self):
         adapter = EasyOcrAdapter(reader_factory=lambda langs: FakeReader())
         self.assertEqual(adapter.model_version, "easyocr(injected-reader)")

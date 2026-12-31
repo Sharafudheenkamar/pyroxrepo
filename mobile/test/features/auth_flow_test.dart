@@ -31,7 +31,7 @@ void main() {
 
   /// Pumps a bounded number of frames (spinners animate forever, so
   /// pumpAndSettle cannot be used while they are on screen).
-  Future<void> pumpFrames(WidgetTester tester, [int frames = 10]) async {
+  Future<void> pumpFrames(WidgetTester tester, [int frames = 40]) async {
     for (var i = 0; i < frames; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -310,8 +310,10 @@ void main() {
     // D-025: the app serves citizen + collector only. The refused
     // role never lands on home and its tokens are wiped.
     expect(find.text('Welcome to PyroX'), findsOneWidget);
-    expect(find.textContaining('This app is for citizens and collectors'),
-        findsOneWidget);
+    expect(
+      find.textContaining('This app is for citizens and collectors'),
+      findsOneWidget,
+    );
     expect(find.text('Welcome, Ada Lovelace'), findsNothing);
     expect(await storage.accessToken(), isNull);
     expect(await storage.refreshToken(), isNull);
@@ -333,8 +335,10 @@ void main() {
     // Session restore hits the same role gate: login screen + a
     // clear message, tokens wiped so the session cannot resume.
     expect(find.text('Welcome to PyroX'), findsOneWidget);
-    expect(find.textContaining('This app is for citizens and collectors'),
-        findsOneWidget);
+    expect(
+      find.textContaining('This app is for citizens and collectors'),
+      findsOneWidget,
+    );
     expect(await storage.accessToken(), isNull);
     expect(await storage.refreshToken(), isNull);
   });

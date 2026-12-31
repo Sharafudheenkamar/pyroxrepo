@@ -49,6 +49,10 @@ myenv
 # mobile/android/app/profile/
 # mobile/android/app/release/
 
+# User-supplied YOLO weights (local deployment files; never commit binaries)
+backend/ml/artefacts/models/*
+!backend/ml/artefacts/models/README.md
+
 # # ML artifacts and datasets (never commit large binaries or weights)
 # ml/datasets/*
 # !ml/datasets/.gitkeep

@@ -19,7 +19,7 @@ validated by qualified plant operators and the applicable authorities.
 | Backend | Python 3.13, Django 5.2 LTS, Django REST Framework, JWT auth |
 | Database | SQLite by default; PostgreSQL available by explicit configuration |
 | Frontend | Flutter (Material 3, Riverpod), Android-first |
-| AI/ML | Ultralytics YOLO11, EasyOCR, scikit-learn RandomForest, DBSCAN; XGBoost/TFT/FAISS/GNN are data-gated optional components |
+| AI/ML | Ultralytics YOLO11 (serving weights in `backend/ml/artefacts/models/`), EasyOCR, scikit-learn RandomForest, DBSCAN; XGBoost/TFT/FAISS/GNN are data-gated optional components |
 | Tooling | Git, `.env` config, Docker Compose (optional), pytest, `flutter analyze`/`flutter test` |
 
 ## Repository layout

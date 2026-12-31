@@ -37,8 +37,13 @@ ml/
 ..\.venv\Scripts\python.exe -m unittest discover -s ml\tests -v
 ```
 
-The Django inference adapter is `backend/ai/yolo_adapter.py`; point it
-at a trained artifact with `YOLO_WEIGHTS_PATH=ml\artifacts\<name>\best.pt`.
+The Django inference adapter is `backend/ai/yolo_adapter.py`. The
+deployed serving weights live in `backend/ml/artefacts/models/best.pt`
+(relative paths in `YOLO_WEIGHTS_PATH` resolve against `backend/`, not
+the repo root); `last.pt` is a fallback used only when `best.pt` is
+missing. To serve a different training run, copy its weights to that
+directory or set an absolute `YOLO_WEIGHTS_PATH`. Verify with
+`python manage.py check_yolo --image <photo>` from `backend/`.
 
 ## Phase 6 workflow (Random Forest suitability)
 

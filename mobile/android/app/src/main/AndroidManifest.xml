@@ -3,6 +3,10 @@
          location sharing on a report (runtime permission + consent). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- The API and the OpenStreetMap map background are network
+         resources in every build type; debug/profile manifests also
+         declare this for the Flutter tool. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="pyrox"
         android:name="${applicationName}"

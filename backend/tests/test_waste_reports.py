@@ -95,9 +95,10 @@ class CategoryTests(MediaIsolatedTestCase):
         results = response.json()["results"]
         slugs = {row["slug"] for row in results}
         self.assertTrue(
-            {"pet", "hdpe", "pvc", "ldpe", "pp", "ps", "other"} <= slugs
+            {"pet", "hdpe", "pvc", "ldpe", "lldpe", "pp", "ps", "other"}
+            <= slugs
         )
-        self.assertEqual(len(results), 7)
+        self.assertEqual(len(results), 8)
 
     def test_categories_require_authentication(self):
         response = self.client.get(f"{API}/waste-categories/")

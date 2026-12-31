@@ -8,9 +8,10 @@ Policy (docs/AI_ML_IMPLEMENTATION_PLAN.md section 4, MASTER 5.4):
 * OCR **absence is never negative evidence** -- the consumer
   (``HybridDecisionService``) treats a missing OCR result as "no OCR
   evidence", not as "not this polymer".
-* ``easyocr`` is imported lazily; without it the adapter reports
-  ``not_configured`` and OCR simply contributes nothing. Tests inject
-  a ``reader_factory`` so no download/model is ever needed.
+* ``easyocr`` is imported lazily; without it (or with
+  ``OCR_ENABLED=false``) the adapter reports ``not_configured`` and OCR
+  simply contributes nothing. YOLO detection runs independently. Tests
+  inject a ``reader_factory`` so no download/model is ever needed.
 
 Region coordinates returned by EasyOCR are relative to the
 preprocessed region; they are mapped back to source-image pixels via
@@ -20,6 +21,8 @@ image.
 from __future__ import annotations
 
 import importlib.util
+import logging
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -28,6 +31,8 @@ from PIL import Image
 
 from .preprocess import preprocess_for_ocr
 from .types import ModelStatus
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIDENCE_FLOOR = 0.2
 DEFAULT_LANGUAGES = ("en",)
@@ -135,6 +140,17 @@ class EasyOcrAdapter:
         self.max_regions = max_regions
         self._reader: Any | None = None
         self._version: str | None = None
+        self._lock = threading.RLock()
+
+    @property
+    def enabled(self) -> bool:
+        """OCR_ENABLED setting (default true); absence never blocks YOLO."""
+        try:
+            from django.conf import settings
+
+            return bool(getattr(settings, "OCR_ENABLED", True))
+        except Exception:  # ImproperlyConfigured: standalone scripts
+            return True
 
     @property
     def languages(self) -> tuple[str, ...]:
@@ -153,6 +169,8 @@ class EasyOcrAdapter:
 
     @property
     def status(self) -> ModelStatus:
+        if not self.enabled:
+            return ModelStatus.NOT_CONFIGURED
         if self._reader_factory is None and not _easyocr_available():
             return ModelStatus.NOT_CONFIGURED
         return ModelStatus.READY
@@ -160,6 +178,11 @@ class EasyOcrAdapter:
     def status_detail(self) -> str | None:
         if self.status is ModelStatus.READY:
             return None
+        if not self.enabled:
+            return (
+                "OCR is disabled by OCR_ENABLED=false; plastic detection "
+                "continues without printed-resin evidence."
+            )
         return (
             "easyocr is not installed; OCR evidence is unavailable "
             "(install ml/requirements.txt). OCR absence alone never "
@@ -182,13 +205,22 @@ class EasyOcrAdapter:
         return self._version
 
     def _get_reader(self) -> Any:
-        if self._reader is None:
-            if self._reader_factory is not None:
-                self._reader = self._reader_factory(self.languages)
-            else:  # pragma: no cover - needs easyocr installed
-                import easyocr
+        if self._reader is not None:
+            return self._reader
+        with self._lock:
+            if self._reader is None:
+                logger.info("Loading EasyOCR reader (languages=%s)", self.languages)
+                try:
+                    if self._reader_factory is not None:
+                        self._reader = self._reader_factory(self.languages)
+                    else:  # pragma: no cover - needs easyocr installed
+                        import easyocr
 
-                self._reader = easyocr.Reader(list(self.languages))
+                        self._reader = easyocr.Reader(list(self.languages))
+                except Exception:  # noqa: BLE001 - reported by read()
+                    logger.exception("Failed to load EasyOCR reader")
+                    raise
+                logger.info("EasyOCR reader loaded")
         return self._reader
 
     def read(
@@ -201,35 +233,36 @@ class EasyOcrAdapter:
 
         version = self.model_version
         try:
-            reader = self._get_reader()
-            boxes = list(regions or [])[: self.max_regions] or [None]
-            observations: list[OcrObservation] = []
-            steps_seen: list[str] = []
-            line_index = 0
-            for box in boxes:
-                region = preprocess_for_ocr(image, box)
-                for step in region.steps:
-                    if step not in steps_seen:
-                        steps_seen.append(step)
-                entries = reader.readtext(_to_reader_input(region.image))
-                for poly, text, confidence in entries:
-                    conf = float(confidence)
-                    if conf < self.confidence_floor:
-                        continue
-                    raw_text = str(text)
-                    if not raw_text.strip():
-                        continue
-                    observations.append(
-                        OcrObservation(
-                            raw_text=raw_text,
-                            confidence=conf,
-                            crop_ref_xyxy=_map_poly_to_source(
-                                poly, region, image.size
-                            ),
-                            line_index=line_index,
+            with self._lock:
+                reader = self._get_reader()
+                boxes = list(regions or [])[: self.max_regions] or [None]
+                observations: list[OcrObservation] = []
+                steps_seen: list[str] = []
+                line_index = 0
+                for box in boxes:
+                    region = preprocess_for_ocr(image, box)
+                    for step in region.steps:
+                        if step not in steps_seen:
+                            steps_seen.append(step)
+                    entries = reader.readtext(_to_reader_input(region.image))
+                    for poly, text, confidence in entries:
+                        conf = float(confidence)
+                        if conf < self.confidence_floor:
+                            continue
+                        raw_text = str(text)
+                        if not raw_text.strip():
+                            continue
+                        observations.append(
+                            OcrObservation(
+                                raw_text=raw_text,
+                                confidence=conf,
+                                crop_ref_xyxy=_map_poly_to_source(
+                                    poly, region, image.size
+                                ),
+                                line_index=line_index,
+                            )
                         )
-                    )
-                    line_index += 1
+                        line_index += 1
             return OcrResult(
                 status=ModelStatus.READY,
                 observations=tuple(observations),
@@ -241,6 +274,7 @@ class EasyOcrAdapter:
                 ),
             )
         except Exception as exc:  # noqa: BLE001 - honest failure, no fabrication
+            logger.exception("EasyOCR read failed")
             return _unavailable(
                 ModelStatus.ERROR,
                 f"OCR failed: {type(exc).__name__}: {exc}",

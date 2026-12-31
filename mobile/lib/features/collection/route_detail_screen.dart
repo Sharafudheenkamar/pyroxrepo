@@ -1,17 +1,20 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/widgets/state_views.dart';
 import 'collection_controller.dart';
 import 'collection_models.dart';
 
-/// Route detail (Phase 8): schematic stop map, feasibility with the
-/// server's honest violation list, the recorded assumptions behind
-/// every derived number, ordered stops with arrival estimates and the
-/// immutable audit trail. Read-only in the app (D-025): stop
-/// reordering is a dashboard action, so no override controls exist
-/// here -- the audit section still shows what was recorded.
+/// Route detail (Phase 8): OpenStreetMap stop map (no Google Maps key),
+/// feasibility with the server's honest violation list, the recorded
+/// assumptions behind every derived number, ordered stops with arrival
+/// estimates and the immutable audit trail. Read-only in the app
+/// (D-025): stop reordering is a dashboard action, so no override
+/// controls exist here -- the audit section still shows what was
+/// recorded.
 class RouteDetailScreen extends ConsumerWidget {
   const RouteDetailScreen({super.key, required this.routeId});
 
@@ -72,44 +75,8 @@ class _RouteBody extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // --- schematic map (zero dependencies) --------------------
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Stop sequence (schematic)',
-                      style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    key: const Key('routeMap'),
-                    height: 220,
-                    width: double.infinity,
-                    child: CustomPaint(
-                      painter: _RouteMapPainter(
-                        stops: route.stops,
-                        origin: route.assumptions['origin'] is Map
-                            ? Map<String, dynamic>.from(
-                                route.assumptions['origin'] as Map,
-                              )
-                            : const {},
-                        primary: scheme.primary,
-                        outline: scheme.outline,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'Relative positions only (not to road scale); the '
-                    'backend stores coordinates, not map tiles.',
-                    style: theme.textTheme.labelSmall
-                        ?.copyWith(color: scheme.outline),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          // --- real map (flutter_map + OpenStreetMap, no API key) ----
+          _RouteMapCard(route: route),
           const SizedBox(height: 16),
 
           // --- feasibility ------------------------------------------
@@ -126,18 +93,20 @@ class _RouteBody extends StatelessWidget {
                   Row(
                     children: [
                       Icon(
-                        route.feasible ? Icons.verified_outlined
+                        route.feasible
+                            ? Icons.verified_outlined
                             : Icons.warning_amber,
-                        color: route.feasible ? scheme.primary
-                            : scheme.error,
+                        color: route.feasible ? scheme.primary : scheme.error,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        route.feasible
-                            ? 'Feasible under the recorded assumptions'
-                            : 'Constraint violations found',
-                        key: const Key('feasibilityLabel'),
-                        style: theme.textTheme.titleMedium,
+                      Expanded(
+                        child: Text(
+                          route.feasible
+                              ? 'Feasible under the recorded assumptions'
+                              : 'Constraint violations found',
+                          key: const Key('feasibilityLabel'),
+                          style: theme.textTheme.titleMedium,
+                        ),
                       ),
                     ],
                   ),
@@ -159,8 +128,7 @@ class _RouteBody extends StatelessWidget {
           // --- stats --------------------------------------------------
           Row(
             children: [
-              _stat(theme, 'Distance',
-                  '${distanceKm.toStringAsFixed(1)} km'),
+              _stat(theme, 'Distance', '${distanceKm.toStringAsFixed(1)} km'),
               _stat(theme, 'Travel', '$travelMin min'),
               _stat(theme, 'Service', '$serviceMin min'),
             ],
@@ -175,33 +143,46 @@ class _RouteBody extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Solver assumptions',
-                      style: theme.textTheme.titleMedium),
+                  Text(
+                    'Solver assumptions',
+                    style: theme.textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     route.solverLabel,
                     key: const Key('solverLabel'),
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(fontStyle: FontStyle.italic),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  _assumptionRow(theme, 'Distance metric',
-                      '${route.assumptions['distance_metric'] ?? 'haversine'}'),
-                  _assumptionRow(theme, 'Average speed',
-                      '${route.assumptions['speed_kmh'] ?? '—'} km/h'),
                   _assumptionRow(
-                      theme,
-                      'Service per stop',
-                      '${route.assumptions['service_seconds_per_stop'] ?? '—'} s'),
-                  _assumptionRow(theme, 'Start hour',
-                      '${route.assumptions['start_hour'] ?? '—'}:00'),
+                    theme,
+                    'Distance metric',
+                    '${route.assumptions['distance_metric'] ?? 'haversine'}',
+                  ),
                   _assumptionRow(
-                      theme,
-                      'Capacity basis',
-                      '${route.assumptions['capacity_basis'] ?? '—'}'),
+                    theme,
+                    'Average speed',
+                    '${route.assumptions['speed_kmh'] ?? '—'} km/h',
+                  ),
+                  _assumptionRow(
+                    theme,
+                    'Service per stop',
+                    '${route.assumptions['service_seconds_per_stop'] ?? '—'} s',
+                  ),
+                  _assumptionRow(
+                    theme,
+                    'Start hour',
+                    '${route.assumptions['start_hour'] ?? '—'}:00',
+                  ),
+                  _assumptionRow(
+                    theme,
+                    'Capacity basis',
+                    '${route.assumptions['capacity_basis'] ?? '—'}',
+                  ),
                   if (route.vehiclePlate != null)
-                    _assumptionRow(
-                        theme, 'Vehicle', route.vehiclePlate!),
+                    _assumptionRow(theme, 'Vehicle', route.vehiclePlate!),
                 ],
               ),
             ),
@@ -246,8 +227,7 @@ class _RouteBody extends StatelessWidget {
 
           // --- audit trail ----------------------------------------------
           if (route.auditEvents.isNotEmpty) ...[
-            Text('Override audit trail',
-                style: theme.textTheme.titleMedium),
+            Text('Override audit trail', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             for (final audit in route.auditEvents)
               ListTile(
@@ -283,9 +263,16 @@ class _RouteBody extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(value,
-                  style: theme.textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.bold)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
               Text(label, style: theme.textTheme.bodySmall),
             ],
           ),
@@ -311,114 +298,293 @@ class _RouteBody extends StatelessWidget {
   }
 }
 
-/// Zero-dependency schematic: projects stop coordinates (and the
-/// recorded origin) onto a padded bounding box and draws the visit
-/// order. Explicitly NOT a road map -- positions are relative only.
-class _RouteMapPainter extends CustomPainter {
-  const _RouteMapPainter({
-    required this.stops,
-    required this.origin,
-    required this.primary,
-    required this.outline,
-  });
+/// Real OpenStreetMap view (flutter_map, no Google Maps key) of the
+/// route's stored stop coordinates, numbered in visit order.
+///
+/// Honesty rules: the background map is real, but the drawn line joins
+/// consecutive stored coordinates with straight segments -- the backend
+/// stores no road geometry, so this is NOT a road route. Stops without
+/// coordinates are skipped and counted in the caption. The recorded
+/// origin is only pinned when it is near the stops and not already one
+/// of them; a far-away origin is described instead of zooming the whole
+/// globe out.
+class _RouteMapCard extends StatelessWidget {
+  const _RouteMapCard({required this.route});
 
-  final List<RouteStop> stops;
-  final Map<String, dynamic> origin;
-  final Color primary;
-  final Color outline;
+  final PlannedRoute route;
+
+  static const _tileUrlTemplate =
+      'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
+
+  /// An origin farther than this from every stop is left out of the
+  /// camera fit; otherwise one far-away depot would zoom the globe.
+  static const _maxOriginDistanceM = 50000.0;
+
+  /// Below this the origin is considered to be at a stop (the seeded
+  /// routes record the first stop as their origin), so no duplicate pin.
+  static const _duplicateOriginDistanceM = 50.0;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final originLat = (origin['latitude'] as num?)?.toDouble();
-    final originLon = (origin['longitude'] as num?)?.toDouble();
-
-    final coords = <({double lat, double lon})>[
-      for (final stop in stops)
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mapped = <({RouteStop stop, LatLng point})>[
+      for (final stop in route.stops)
         if (stop.request.latitude != null && stop.request.longitude != null)
-          (lat: stop.request.latitude!, lon: stop.request.longitude!),
-    ];
-    if (coords.isEmpty) return;
-
-    var minLat = coords.first.lat, maxLat = coords.first.lat;
-    var minLon = coords.first.lon, maxLon = coords.first.lon;
-    for (final c in coords) {
-      if (originLat != null && originLon != null) {
-        minLat = minLat < originLat ? minLat : originLat;
-        maxLat = maxLat > originLat ? maxLat : originLat;
-        minLon = minLon < originLon ? minLon : originLon;
-        maxLon = maxLon > originLon ? maxLon : originLon;
-      }
-      if (c.lat < minLat) minLat = c.lat;
-      if (c.lat > maxLat) maxLat = c.lat;
-      if (c.lon < minLon) minLon = c.lon;
-      if (c.lon > maxLon) maxLon = c.lon;
-    }
-    final spanLat = (maxLat - minLat).abs() < 1e-9
-        ? 1e-9
-        : (maxLat - minLat).abs();
-    final spanLon = (maxLon - minLon).abs() < 1e-9
-        ? 1e-9
-        : (maxLon - minLon).abs();
-    const padding = 28.0;
-
-    Offset project(double lat, double lon) {
-      final x = padding +
-          (lon - minLon) / spanLon * (size.width - 2 * padding);
-      // Invert Y so north is up.
-      final y = padding +
-          (1 - (lat - minLat) / spanLat) * (size.height - 2 * padding);
-      return Offset(x, y);
-    }
-
-    final linePaint = Paint()
-      ..color = primary
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    final ordered = [
-      for (final stop in stops)
-        if (stop.request.latitude != null && stop.request.longitude != null)
-          project(stop.request.latitude!, stop.request.longitude!),
-    ];
-    if (ordered.length > 1) {
-      final path = Path()..moveTo(ordered.first.dx, ordered.first.dy);
-      for (final point in ordered.skip(1)) {
-        path.lineTo(point.dx, point.dy);
-      }
-      canvas.drawPath(path, linePaint);
-    }
-
-    // Origin marker (recorded start point).
-    if (originLat != null && originLon != null) {
-      final originOffset = project(originLat, originLon);
-      canvas.drawRect(
-        Rect.fromCircle(center: originOffset, radius: 5),
-        Paint()..color = outline,
-      );
-    }
-
-    // Numbered stop markers in visit order.
-    for (var i = 0; i < ordered.length; i++) {
-      final center = ordered[i];
-      canvas.drawCircle(center, 11, Paint()..color = primary);
-      final textPainter = TextPainter(
-        text: TextSpan(
-          text: '${i + 1}',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
+          (
+            stop: stop,
+            point: LatLng(stop.request.latitude!, stop.request.longitude!),
           ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      textPainter.paint(
-        canvas,
-        center - Offset(textPainter.width / 2, textPainter.height / 2),
-      );
+    ];
+
+    final origin = _originPoint(route.assumptions);
+    final originSource = route.assumptions['origin'] is Map
+        ? (route.assumptions['origin'] as Map)['source']?.toString()
+        : null;
+
+    var showOrigin = false;
+    String? originNote;
+    if (origin != null && mapped.isNotEmpty) {
+      const distance = Distance();
+      final nearestM = mapped
+          .map((entry) => distance(origin, entry.point))
+          .reduce((a, b) => a < b ? a : b);
+      ({RouteStop stop, LatLng point})? originStop;
+      for (final entry in mapped) {
+        if (distance(origin, entry.point) < _duplicateOriginDistanceM) {
+          originStop = entry;
+          break;
+        }
+      }
+      if (originStop != null) {
+        originNote =
+            'Recorded start point is at stop ${originStop.stop.sequence}'
+            '${originSource == null ? '' : ' ($originSource)'}.';
+      } else if (nearestM > _maxOriginDistanceM) {
+        originNote =
+            'Recorded start point is ${(nearestM / 1000).round()} km from '
+            'the nearest stop, so it is not shown on this map.';
+      } else {
+        showOrigin = true;
+      }
     }
+
+    final fitPoints = [
+      for (final entry in mapped) entry.point,
+      if (showOrigin) origin!,
+    ];
+    final missing = route.stops.length - mapped.length;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Route map', style: theme.textTheme.titleMedium),
+                ),
+                if (mapped.isNotEmpty)
+                  Text(
+                    '${mapped.length}/${route.stops.length} stops mapped',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.outline,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                key: const Key('routeMap'),
+                height: 240,
+                width: double.infinity,
+                child: mapped.isEmpty
+                    ? _emptyMap(theme, scheme)
+                    : FlutterMap(
+                        options: MapOptions(
+                          initialCenter: fitPoints.first,
+                          initialZoom: 13,
+                          initialCameraFit: fitPoints.length > 1
+                              ? CameraFit.coordinates(
+                                  coordinates: fitPoints,
+                                  padding: const EdgeInsets.all(36),
+                                  maxZoom: 15,
+                                )
+                              : null,
+                          minZoom: 1,
+                          maxZoom: 18,
+                          interactionOptions: const InteractionOptions(
+                            flags:
+                                InteractiveFlag.all & ~InteractiveFlag.rotate,
+                          ),
+                        ),
+                        children: [
+                          TileLayer(
+                            urlTemplate: _tileUrlTemplate,
+                            userAgentPackageName: 'com.pyrox.pyrox',
+                            maxNativeZoom: 19,
+                          ),
+                          if (mapped.length > 1)
+                            PolylineLayer(
+                              polylines: [
+                                Polyline(
+                                  points: [
+                                    for (final entry in mapped) entry.point,
+                                  ],
+                                  strokeWidth: 4,
+                                  color: scheme.primary.withValues(alpha: 0.8),
+                                  borderStrokeWidth: 1.5,
+                                  borderColor: Colors.white,
+                                ),
+                              ],
+                            ),
+                          MarkerLayer(
+                            markers: [
+                              if (showOrigin)
+                                Marker(
+                                  point: origin!,
+                                  width: 30,
+                                  height: 30,
+                                  child: Tooltip(
+                                    message: 'Recorded start point',
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: scheme.surface,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: scheme.outline,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        Icons.flag_outlined,
+                                        size: 16,
+                                        color: scheme.outline,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              for (final entry in mapped)
+                                Marker(
+                                  point: entry.point,
+                                  width: 34,
+                                  height: 34,
+                                  child: Tooltip(
+                                    message:
+                                        'Stop ${entry.stop.sequence} - '
+                                        'request #${entry.stop.requestId}',
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: entry.stop.windowOk
+                                            ? scheme.primary
+                                            : scheme.error,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Colors.black26,
+                                            blurRadius: 3,
+                                            offset: Offset(0, 1),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Text(
+                                        '${entry.stop.sequence}',
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                              color: entry.stop.windowOk
+                                                  ? scheme.onPrimary
+                                                  : scheme.onError,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          RichAttributionWidget(
+                            attributions: [
+                              TextSourceAttribution(
+                                'OpenStreetMap contributors',
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              mapped.isEmpty
+                  ? 'No stop coordinates are stored for this route, so no '
+                        'map can be drawn.'
+                  : 'Straight segments between stored stop coordinates - '
+                        'not a road route. Background map (c) '
+                        'OpenStreetMap contributors.',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.outline,
+              ),
+            ),
+            if (missing > 0 && mapped.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '$missing stop${missing == 1 ? '' : 's'} without '
+                  'coordinates ${missing == 1 ? 'is' : 'are'} not shown.',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ),
+            if (originNote != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  originNote,
+                  key: const Key('routeOriginNote'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.outline,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant _RouteMapPainter oldDelegate) =>
-      oldDelegate.stops != stops || oldDelegate.origin != origin;
+  Widget _emptyMap(ThemeData theme, ColorScheme scheme) {
+    return ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'No stop coordinates to map',
+            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.outline),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    );
+  }
+
+  static LatLng? _originPoint(Map<String, dynamic> assumptions) {
+    final origin = assumptions['origin'];
+    if (origin is! Map) return null;
+    final lat = (origin['latitude'] as num?)?.toDouble();
+    final lon = (origin['longitude'] as num?)?.toDouble();
+    if (lat == null || lon == null) return null;
+    return LatLng(lat, lon);
+  }
 }

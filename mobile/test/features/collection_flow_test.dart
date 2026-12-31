@@ -76,20 +76,19 @@ void main() {
   }
 
   /// Scrolls the detail ListView until [finder] is built (the ListView
-  /// only builds what is near the viewport), trying down then up.
+  /// only builds what is near the viewport), trying down then up. The
+  /// drag starts below the route map so FlutterMap's own pan gesture
+  /// does not swallow it.
   Future<void> reveal(WidgetTester tester, Finder finder) async {
     for (var pass = 0; pass < 2 && finder.evaluate().isEmpty; pass++) {
       final delta = pass == 0 ? const Offset(0, -300) : const Offset(0, 300);
       for (var i = 0; i < 25 && finder.evaluate().isEmpty; i++) {
-        await tester.drag(find.byType(ListView), delta);
+        final rect = tester.getRect(find.byType(ListView));
+        await tester.dragFrom(Offset(rect.center.dx, rect.bottom - 40), delta);
         await tester.pump(const Duration(milliseconds: 80));
       }
     }
-    expect(
-      finder.evaluate(),
-      isNotEmpty,
-      reason: 'never scrolled into view',
-    );
+    expect(finder.evaluate(), isNotEmpty, reason: 'never scrolled into view');
   }
 
   Map<String, Object?> mePayload({String role = 'citizen'}) => {
@@ -126,8 +125,7 @@ void main() {
     'estimated_weight_provenance': 'user_entered_estimate',
     'batch': null,
     'has_location': hasLocation,
-    'routable': hasLocation &&
-        (status == 'scheduled' || status == 'assigned'),
+    'routable': hasLocation && (status == 'scheduled' || status == 'assigned'),
     'active_collector': collector,
     'created_at': '2026-11-13T09:00:00+00:00',
     'updated_at': '2026-11-13T09:00:00+00:00',
@@ -139,11 +137,16 @@ void main() {
   Map<String, Object?> routePayload({
     List<int> order = const [11, 12],
     bool feasible = false,
+    bool hasLocation = true,
   }) {
     Map<String, Object?> stop(int sequence, int requestId) => {
       'id': sequence,
       'request': requestId,
-      'request_details': requestPayload(id: requestId, status: 'scheduled'),
+      'request_details': requestPayload(
+        id: requestId,
+        status: 'scheduled',
+        hasLocation: hasLocation,
+      ),
       'sequence': sequence,
       'distance_from_previous_m': sequence == 1 ? null : 111.2,
       'arrival_offset_s': sequence == 1 ? 0 : 14,
@@ -201,9 +204,7 @@ void main() {
             'assumptions above; capacity uses user-entered estimates '
             'and is not a measurement.',
       },
-      'stops': [
-        for (var i = 0; i < order.length; i++) stop(i + 1, order[i]),
-      ],
+      'stops': [for (var i = 0; i < order.length; i++) stop(i + 1, order[i])],
       'audit_events': [
         if (reordered)
           {
@@ -306,8 +307,7 @@ void main() {
     await pumpFrames(tester);
     await open(tester, 'Collection requests');
 
-    expect(find.textContaining('No collection requests yet'),
-        findsOneWidget);
+    expect(find.textContaining('No collection requests yet'), findsOneWidget);
     expect(find.byKey(const Key('requestTile11')), findsNothing);
   });
 
@@ -319,10 +319,10 @@ void main() {
       'GET /me/': (o) => mePayload(),
       'GET /collection-requests/': (o) {
         if (fail) {
-          return RawResponse(
-            {'code': 'server_error', 'message': 'Collection down (test).'},
-            500,
-          );
+          return RawResponse({
+            'code': 'server_error',
+            'message': 'Collection down (test).',
+          }, 500);
         }
         return paginated([requestPayload()]);
       },
@@ -332,7 +332,8 @@ void main() {
     await pumpFrames(tester);
     await open(tester, 'Collection requests');
 
-    expect(find.text('Requests unavailable'), findsOneWidget);    expect(find.text('Collection down (test).'), findsOneWidget);
+    expect(find.text('Requests unavailable'), findsOneWidget);
+    expect(find.text('Collection down (test).'), findsOneWidget);
     expect(find.byKey(const Key('requestTile11')), findsNothing);
 
     fail = false;
@@ -433,9 +434,8 @@ void main() {
     var status = 'requested';
     adapter = FakeAdapter({
       'GET /me/': (o) => mePayload(),
-      'GET /collection-requests/': (o) => paginated([
-        requestPayload(status: status),
-      ]),
+      'GET /collection-requests/': (o) =>
+          paginated([requestPayload(status: status)]),
       'GET /collection-requests/11/': (o) => requestPayload(status: status),
       'GET /collection-requests/11/events/': (o) => paginated([
         {
@@ -530,18 +530,27 @@ void main() {
 
     // Served geometry + honest violation (no invented feasibility).
     expect(find.byKey(const Key('routeMap')), findsOneWidget);
-    expect(find.text('0.2 km'), findsOneWidget);
-    expect(find.text('10 min'), findsOneWidget);
+    expect(find.text('2/2 stops mapped'), findsOneWidget);
+    // The map is real OSM; the line between stops is explicitly not a
+    // road route because the backend stores no road geometry.
+    expect(find.textContaining('not a road route'), findsOneWidget);
+    expect(find.byKey(const Key('routeOriginNote')), findsOneWidget);
     expect(find.byKey(const Key('feasibilityLabel')), findsOneWidget);
     expect(find.text('Constraint violations found'), findsOneWidget);
     expect(find.byKey(const Key('violation_capacity')), findsOneWidget);
     expect(find.textContaining('not a measurement'), findsNothing);
+    // Stats sit below the real map; scroll them into view.
+    await reveal(tester, find.text('0.2 km'));
+    expect(find.text('0.2 km'), findsOneWidget);
+    expect(find.text('10 min'), findsOneWidget);
     // Assumptions card + stops live below the fold in the lazy list.
     await reveal(tester, find.byKey(const Key('solverLabel')));
     // The baseline is labelled honestly, straight from assumptions.
     expect(find.textContaining('NOT GNN/DRL'), findsOneWidget);
-    expect(find.text('haversine (great-circle, spherical earth)'),
-        findsOneWidget);
+    expect(
+      find.text('haversine (great-circle, spherical earth)'),
+      findsOneWidget,
+    );
     expect(find.text('user_entered_estimates'), findsOneWidget);
     // Stops served in sequence with rule-derived arrivals.
     await reveal(tester, find.byKey(const Key('stop1')));
@@ -557,5 +566,32 @@ void main() {
     expect(find.byKey(const Key('down_11')), findsNothing);
     expect(find.byKey(const Key('saveOrder')), findsNothing);
     expect(adapter.count('POST /routes/5/override/'), 0);
+  });
+
+  testWidgets('route map says so honestly when stops have no coordinates', (
+    tester,
+  ) async {
+    await seedSession();
+    adapter = FakeAdapter({
+      'GET /me/': (o) => mePayload(role: 'collector'),
+      'GET /routes/': (o) => paginated([routePayload(hasLocation: false)]),
+      'GET /routes/5/': (o) => routePayload(hasLocation: false),
+    });
+
+    await tester.pumpWidget(buildApp());
+    await pumpFrames(tester);
+    await open(tester, 'Routes');
+    await tester.tap(find.byKey(const Key('routeTile5')));
+    await pumpFrames(tester);
+
+    // The map slot still exists, but it reports the missing data
+    // instead of drawing invented points.
+    expect(find.byKey(const Key('routeMap')), findsOneWidget);
+    expect(find.text('No stop coordinates to map'), findsOneWidget);
+    expect(
+      find.textContaining('No stop coordinates are stored'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('not a road route'), findsNothing);
   });
 }
