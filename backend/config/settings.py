@@ -154,30 +154,43 @@ MEDIA_ROOT = REPO_ROOT / env("MEDIA_ROOT", default="backend/media")
 MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=10485760)  # 10 MB
 
 # --- AI/ML inference (backend/ai/) ---
-# Path to the trained YOLO weights. Defaults to the documented training
-# output of ml/scripts/train_yolo.py (config yolo_baseline.yaml), so the
-# backend picks weights up automatically once training completes.
-# NOTE: ultralytics writes into a ``weights/`` subdirectory of the run
-# dir (ml/artifacts/<run>/weights/best.pt), and run_metadata.json sits
-# one level above it -- both were wrong here until 2026-11-20, which made
-# a completed training run still report not_trained.
-# Env name is YOLO_WEIGHTS_PATH (the old YOLO_MODEL_PATH key in .env was
-# never read by the backend -- see .env.example).
+# Path to the trained YOLO weights. The primary model lives in the
+# backend's own model directory (backend/ml/artefacts/models/best.pt),
+# so it is deployed with the backend and is independent of whether the
+# related training artifact under ml/artifacts/ is present.
+#
+# Relative values are resolved against BASE_DIR (the backend root), never
+# against the process working directory (runserver vs. gunicorn vs.
+# tests). The YOLO adapter also applies this rule itself, which keeps
+# ``override_settings`` and standalone scripts predictable.
+#
+# ``last.pt`` is kept as a fallback and is only used when the primary
+# weights file is missing. ``best.pt`` is always preferred when present.
 # Status semantics (backend/ai/yolo_adapter.py):
 #   empty path                 -> "not_configured"
-#   path set, file absent      -> "not_trained" (e.g. training running)
+#   path set, files absent     -> "not_trained"
 #   file on disk + ultralytics -> "ready"
-# Neither of the first two ever yields a synthetic prediction.
+#   load/inference failure     -> "error" with the actual exception logged
+# Neither non-ready state ever yields a synthetic prediction.
 YOLO_WEIGHTS_PATH = env(
     "YOLO_WEIGHTS_PATH",
-    default=str(REPO_ROOT / "ml" / "artifacts" / "yolo11n_baseline" / "weights" / "best.pt"),
+    default=str(BASE_DIR / "ml" / "artefacts" / "models" / "best.pt"),
 )
-if YOLO_WEIGHTS_PATH and not Path(YOLO_WEIGHTS_PATH).is_absolute():
-    # Resolve against the repo so the adapter's Path(...).is_file() check
-    # does not depend on the process working directory (runserver vs.
-    # gunicorn vs. tests).
-    YOLO_WEIGHTS_PATH = str((REPO_ROOT / YOLO_WEIGHTS_PATH).resolve())
+YOLO_FALLBACK_WEIGHTS_PATH = env(
+    "YOLO_FALLBACK_WEIGHTS_PATH",
+    default=str(BASE_DIR / "ml" / "artefacts" / "models" / "last.pt"),
+)
+for _yolo_setting in ("YOLO_WEIGHTS_PATH", "YOLO_FALLBACK_WEIGHTS_PATH"):
+    _yolo_value = globals()[_yolo_setting].strip()
+    if _yolo_value and not Path(_yolo_value).is_absolute():
+        globals()[_yolo_setting] = str((BASE_DIR / _yolo_value).resolve())
+    else:
+        globals()[_yolo_setting] = _yolo_value
 YOLO_CONFIDENCE_THRESHOLD = env.float("YOLO_CONFIDENCE_THRESHOLD", default=0.25)
+# OCR is an optional, independent evidence source. Disabling it or
+# removing easyocr must never disable YOLO detection; the decision engine
+# treats missing OCR as "no OCR evidence", not negative evidence.
+OCR_ENABLED = env.bool("OCR_ENABLED", default=True)
 
 # FAISS plant-recommendation index (spec section 6, 2026-11-20).
 # Directory holding plants.faiss + plants_meta.json (id<->plant mapping

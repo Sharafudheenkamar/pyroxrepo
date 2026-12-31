@@ -149,7 +149,13 @@ def make_location(
 
 
 class ArtifactDirMixin:
-    """Point the artifact directory at a throwaway temp dir."""
+    """Point artifact directories at throwaway temp dirs.
+
+    The integration test rebuilds the FAISS plant index as part of the
+    pipeline regression, so ``FAISS_INDEX_DIR`` must be isolated too --
+    otherwise the test overwrites the checked-in ``backend/artifacts/
+    faiss`` index with the test database's (empty) corpus.
+    """
 
     def setUp(self):  # noqa: D102
         super().setUp()
@@ -157,7 +163,8 @@ class ArtifactDirMixin:
             tempfile.mkdtemp(prefix="pyrox-opt-test-")
         )
         self._settings_override = override_settings(
-            OPTIMIZATION_ARTIFACT_DIR=self.artifact_dir
+            OPTIMIZATION_ARTIFACT_DIR=self.artifact_dir,
+            FAISS_INDEX_DIR=str(self.artifact_dir / "faiss"),
         )
         self._settings_override.enable()
         self.addCleanup(self._settings_override.disable)

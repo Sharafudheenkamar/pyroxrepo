@@ -23,3 +23,12 @@ torch-geometric==2.8.1
 # Gymnasium environment + Stable-Baselines3 PPO route optimizer.
 gymnasium==1.4.0
 stable-baselines3==2.9.2
+# --- Vision + OCR inference (Phase 4/5) --------------------------------
+# Imported lazily by ai/yolo_adapter.py and ai/ocr_adapter.py. Without
+# them the classification API honestly reports not_configured instead
+# of fabricating a polymer. ultralytics is AGPL-3.0 (see
+# ml/requirements.txt); easyocr downloads its detection/recognition
+# weights (~80 MB) into the user cache on first use.
+ultralytics==8.4.220
+torchvision==0.29.2
+easyocr==1.7.2

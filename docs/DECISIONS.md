@@ -401,6 +401,72 @@ stack.
     (drawer/profile/change-password) and Phase D (password reset)
     follow as separate commits.
 
+### D-026: Shipped YOLO weights are a 7-class polymer detector; metadata is stale
+
+-   Decision: Treat `ml/artifacts/yolo11n_baseline/weights/best.pt`
+    as the detector actually on disk: a 7-class polymer model
+    (`1-PET`, `2-HDPE`, `3-PVC`, `4-LDPE`, `5-PP`, `6-PS`,
+    `7-OTHER`). Normalize those numbered labels to resin codes in the
+    decision engine (`backend/ai/decision.py`) and never infer a
+    polymer from an object-level label.
+-   Context: `run_metadata.json` still describes an earlier 2-class
+    TrashNet++ run and a different weights hash, while the checked-in
+    weights were replaced afterwards. The checked-in dataset remains
+    2-class, so the shipped 7-class weights cannot be reproduced from
+    it as-is. See
+    `ml/artifacts/yolo11n_baseline/ARTIFACT_NOTES.md`.
+-   Versioning: the adapter hashes the actual weights file
+    (`best.pt@42425d04ea02`) instead of trusting
+    `run_metadata.json`, so a replaced file cannot inherit a stale
+    version.
+-   Status: implemented 2026-11-27; real inference verified on
+    dataset photos, and the Flutter report form auto-selects the
+    matching seeded category only when the backend decision is not
+    unknown. Reproducing the weights still requires a reviewed
+    7-class dataset.
+
+### D-027: Backend-served YOLO weights, one cached model, OCR independent
+
+-   Decision: The backend serves the trained detector from its own
+    model directory:
+    `YOLO_WEIGHTS_PATH=ml/artefacts/models/best.pt` (resolved against
+    `BASE_DIR`, i.e. `backend/`, never the process working directory).
+    `last.pt` is kept only as a fallback
+    (`YOLO_FALLBACK_WEIGHTS_PATH`) and is selected only when the
+    primary file is missing. The classification service caches one
+    `YoloDetector` per process and the adapter loads the Ultralytics
+    model lazily, once, behind a lock; model load and inference errors
+    are logged with the real exception and reported as `error` with
+    that detail.
+-   OCR is a separate optional evidence source. `OCR_ENABLED=false` or
+    a missing `easyocr` package reports `not_configured` for OCR only;
+    YOLO detection continues. OCR absence is never treated as negative
+    polymer evidence and never produces fabricated text.
+-   Context: the user deployed `best.pt`/`last.pt` under
+    `backend/ml/artefacts/models/`, but the backend still defaulted to
+    the repo-level training artifact, constructed a new detector for
+    every upload, and the Flutter status message conflated detector and
+    OCR availability ("plastic detector and OCR are not available").
+-   API compatibility: no schema change. Adapter details are stored in
+    the existing `decision` JSON (`yolo_status`, `yolo_detail`,
+    `yolo_model`, `yolo_model_name`, `ocr_status`, `ocr_detail`,
+    `ocr_model`, `detection_available`, `ocr_available`), and the
+    serializer exposes derived read-only fields with fallbacks for old
+    rows: `detection_available`, `ocr_available`, `detection_model`,
+    `detection_confidence`, `yolo_detail`, `ocr_detail`.
+-   Diagnostics: `python manage.py check_yolo [--image photo.jpg]
+    [--json]` checks the resolved path, file readability, dependencies,
+    class map and optional real inference; it exits non-zero when the
+    detector is unusable. `/api/v1/system/model-status/` reports YOLO
+    with its real weights name/version and OCR as a separate optional
+    row.
+-   Status: implemented 2026-11-30. Real HTTP upload on a restarted
+    backend returned `detection_available=true`,
+    `detection_model=best.pt`, `5-PP` at `0.656403`; with
+    `OCR_ENABLED=false` the same photo still returned PP while OCR was
+    `not_configured`. Missing and corrupt weights files produced
+    `not_trained`/`error` with actionable details and exit code 1.
+
 ## Pending decisions
 
 -   Hosting provider and production environment.

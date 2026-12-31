@@ -10,20 +10,28 @@ Status policy (checked in order):
 Situation                     Status
 ===========================  =========================================
 ``YOLO_WEIGHTS_PATH`` empty   ``not_configured``
-weights path set, file absent ``not_trained``
+primary/fallback file absent  ``not_trained``
 ultralytics not importable    ``not_configured``
-weights on disk               ``ready`` (until inference fails)
-inference raises              ``error``
+weights on disk               ``ready`` (until loading/inference fails)
+model load raises             ``error`` (actual exception logged)
+inference raises              ``error`` (actual exception logged)
 model exposes no classes      ``insufficient_data``
 ===========================  =========================================
+
+``best.pt`` is the primary model. ``last.pt`` is used only when the
+primary file is missing; the fallback is logged. The Ultralytics model is
+loaded lazily once per detector instance and cached for later requests;
+the service layer keeps one shared detector instance.
 
 Non-ready results always carry an empty detection list and
 ``provenance="none"`` -- this adapter never fabricates predictions.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
-import json
+import logging
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -35,6 +43,8 @@ from .types import (
     unavailable_result,
 )
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_CONFIDENCE = 0.25
 
 
@@ -44,6 +54,46 @@ def _ultralytics_available() -> bool:
         return importlib.util.find_spec("ultralytics") is not None
     except (ImportError, ValueError):  # pragma: no cover - defensive
         return False
+
+
+def _backend_root() -> Path:
+    """Absolute backend root, never the process working directory."""
+    try:
+        from django.conf import settings
+
+        return Path(settings.BASE_DIR)
+    except Exception:  # ImproperlyConfigured: standalone scripts/tests
+        return Path(__file__).resolve().parent.parent
+
+
+def resolve_weights_path(path: str | None) -> Path | None:
+    """Resolve a configured YOLO path against the backend root.
+
+    Relative paths are backend-relative by contract (``ml/artefacts/...``
+    -> ``backend/ml/artefacts/...``). For backward compatibility only, a
+    path that exists under the repository root but not under the backend
+    root is still accepted; this keeps an older ``.env`` working while
+    preferring the backend's own model directory.
+    """
+    if not path or not path.strip():
+        return None
+    candidate = Path(path).expanduser()
+    if candidate.is_absolute():
+        return candidate.resolve()
+    base = _backend_root()
+    resolved = (base / candidate).resolve()
+    if resolved.is_file():
+        return resolved
+    repo_candidate = (base.parent / candidate).resolve()
+    if repo_candidate.is_file():
+        logger.warning(
+            "YOLO path %s is not under the backend root; using legacy "
+            "repository-root path %s",
+            resolved,
+            repo_candidate,
+        )
+        return repo_candidate
+    return resolved
 
 
 def _as_list(values: Any) -> list:
@@ -88,14 +138,22 @@ class YoloDetector:
         confidence: float | None = None,
         predictor_factory: Callable[[str], Any] | None = None,
         class_names: dict[int, str] | None = None,
+        fallback_path: str | None = None,
     ) -> None:
         # ``None`` means "read from Django settings on first use".
         self._weights_path = weights_path
+        self._fallback_path = fallback_path
         self._confidence = confidence
         self._predictor_factory = predictor_factory
         self._class_names = class_names
         self._predictor: Any | None = None
         self._version_cache: str | None = None
+        self._version_path: str | None = None
+        self._load_error: str | None = None
+        self._fallback_logged = False
+        # The cached model is shared by concurrent requests; serialize
+        # first-load and inference so one instance is created once.
+        self._lock = threading.RLock()
 
     # --- configuration -------------------------------------------------
     @property
@@ -110,6 +168,44 @@ class YoloDetector:
             except Exception:  # ImproperlyConfigured: standalone scripts
                 self._weights_path = ""
         return self._weights_path
+
+    @property
+    def fallback_path(self) -> str:
+        if self._fallback_path is None:
+            try:
+                from django.conf import settings
+
+                self._fallback_path = str(
+                    getattr(settings, "YOLO_FALLBACK_WEIGHTS_PATH", "") or ""
+                )
+            except Exception:  # ImproperlyConfigured: standalone scripts
+                self._fallback_path = ""
+        return self._fallback_path
+
+    @property
+    def resolved_weights_path(self) -> Path | None:
+        """Primary weights file, or ``last.pt`` only if primary is absent."""
+        primary = resolve_weights_path(self.weights_path)
+        if primary is None:
+            return None
+        if primary.is_file():
+            return primary
+        fallback = resolve_weights_path(self.fallback_path)
+        if fallback is not None and fallback.is_file():
+            if not self._fallback_logged:
+                logger.warning(
+                    "Primary YOLO weights not found at %s; using fallback %s",
+                    primary,
+                    fallback,
+                )
+                self._fallback_logged = True
+            return fallback
+        return primary
+
+    @property
+    def model_name(self) -> str | None:
+        path = self.resolved_weights_path
+        return path.name if path is not None else None
 
     @property
     def confidence(self) -> float:
@@ -129,11 +225,13 @@ class YoloDetector:
     # --- status --------------------------------------------------------
     @property
     def status(self) -> ModelStatus:
-        path = self.weights_path.strip()
-        if not path:
+        path = self.resolved_weights_path
+        if path is None:
             return ModelStatus.NOT_CONFIGURED
-        if not Path(path).is_file():
+        if not path.is_file():
             return ModelStatus.NOT_TRAINED
+        if self._load_error is not None:
+            return ModelStatus.ERROR
         if self._predictor_factory is None and not _ultralytics_available():
             return ModelStatus.NOT_CONFIGURED
         return ModelStatus.READY
@@ -143,63 +241,106 @@ class YoloDetector:
         status = self.status
         if status is ModelStatus.READY:
             return None
-        path = self.weights_path.strip()
+        if status is ModelStatus.ERROR:
+            return self._load_error
+        path = self.resolved_weights_path
         if status is ModelStatus.NOT_CONFIGURED:
-            if not path:
+            if path is None:
                 return (
                     "YOLO weights path is not configured "
                     "(set YOLO_WEIGHTS_PATH to a trained .pt file)"
                 )
-            return "ultralytics is not installed; inference is unavailable"
+            return (
+                "ultralytics is not installed; inference is unavailable "
+                "(install the backend vision dependencies)"
+            )
         if status is ModelStatus.NOT_TRAINED:
+            fallback = self.fallback_path.strip() or "(not configured)"
             return (
                 f"weights file not found: {path} "
-                "(model has not been trained yet)"
+                "(model has not been trained yet); "
+                f"fallback not found: {fallback}"
             )
-        return None  # pragma: no cover - ERROR/INSUFFICIENT_DATA set per call
+        return None  # pragma: no cover - INSUFFICIENT_DATA set per call
 
     @property
     def model_version(self) -> str | None:
-        """Traceable version string: weight file name (+ metadata hash)."""
-        path = self.weights_path.strip()
-        if not path:
+        """Traceable version string: weight file name + actual SHA-256.
+
+        The hash is computed from the file on disk, never copied from
+        ``run_metadata.json``: a replaced/copied weights file must not
+        inherit a stale version (this happened when the shipped
+        seven-class polymer weights replaced the earlier baseline).
+        """
+        path = self.resolved_weights_path
+        if path is None:
             return None
-        if self._version_cache is not None:
+        path_key = str(path)
+        if self._version_cache is not None and self._version_path == path_key:
             return self._version_cache
-        weight = Path(path)
-        version = weight.name
-        # Ultralytics puts run_metadata.json one level ABOVE the weights/
-        # subdirectory; hand-placed fixtures keep it next to the file.
-        # Same-dir first so existing layouts/tests keep working.
-        for metadata_path in (
-            weight.parent / "run_metadata.json",
-            weight.parent.parent / "run_metadata.json",
-        ):
-            if not metadata_path.is_file():
-                continue
-            try:
-                data = json.loads(metadata_path.read_text(encoding="utf-8"))
-                artifacts = data.get("artifacts") or {}
-                entry = artifacts.get(weight.name) or {}
-                digest = entry.get("sha256") or data.get("config_sha256")
-                if isinstance(digest, str) and digest:
-                    version = f"{weight.name}@{digest[:12]}"
-                    break
-            except (OSError, ValueError):  # pragma: no cover - defensive
-                pass
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            version = f"{path.name}@{digest[:12]}"
+        except OSError:  # pragma: no cover - file disappeared after status
+            version = path.name
         self._version_cache = version
+        self._version_path = path_key
         return version
+
+    @property
+    def class_names(self) -> dict[int, str]:
+        """Class-index -> label map from the loaded model (zero-based)."""
+        predictor = self._get_predictor()
+        names = getattr(predictor, "names", None) or {}
+        try:
+            return {int(key): str(value) for key, value in names.items()}
+        except (AttributeError, TypeError, ValueError):  # pragma: no cover
+            return {}
+
+    def reload(self) -> None:
+        """Drop the cached predictor so the next call reloads from disk."""
+        with self._lock:
+            self._predictor = None
+            self._load_error = None
+            self._version_cache = None
+            self._version_path = None
+            self._fallback_logged = False
 
     # --- inference -----------------------------------------------------
     def _get_predictor(self) -> Any:
-        if self._predictor is None:
-            if self._predictor_factory is not None:
-                self._predictor = self._predictor_factory(self.weights_path)
-            else:  # pragma: no cover - exercised only with ultralytics installed
-                from ultralytics import YOLO
+        if self._predictor is not None:
+            return self._predictor
+        with self._lock:
+            if self._predictor is not None:
+                return self._predictor
+            path = self.resolved_weights_path
+            if path is None:
+                raise FileNotFoundError("YOLO weights path is not configured")
+            logger.info("Loading YOLO model from %s", path)
+            try:
+                if self._predictor_factory is not None:
+                    predictor = self._predictor_factory(str(path))
+                else:  # pragma: no cover - only with ultralytics installed
+                    from ultralytics import YOLO
 
-                self._predictor = YOLO(self.weights_path)
-        return self._predictor
+                    predictor = YOLO(str(path))
+            except Exception as exc:  # noqa: BLE001 - report the real error
+                self._load_error = (
+                    f"model load failed: {type(exc).__name__}: {exc}"
+                )
+                logger.exception("Failed to load YOLO model from %s", path)
+                raise
+            self._predictor = predictor
+            names = getattr(predictor, "names", None)
+            if isinstance(names, dict):
+                logger.info(
+                    "YOLO model loaded from %s (classes: %s)",
+                    path,
+                    {int(key): str(value) for key, value in names.items()},
+                )
+            else:  # pragma: no cover - unusual predictor shape
+                logger.info("YOLO model loaded from %s", path)
+            return predictor
 
     def predict(self, image: Any) -> DetectionResult:
         """Run detection on a Pillow image (or anything Ultralytics accepts).
@@ -215,16 +356,38 @@ class YoloDetector:
 
         try:
             predictor = self._get_predictor()
-            results = predictor.predict(
-                source=image, conf=self.confidence, verbose=False
+        except Exception:  # noqa: BLE001 - _load_error already logged
+            return unavailable_result(
+                ModelStatus.ERROR,
+                self._load_error
+                or "model load failed: the weights file could not be loaded",
+                self.model_version,
             )
+
+        try:
+            # The cached model instance is shared by concurrent requests;
+            # serialize inference so an Ultralytics predictor is never
+            # used by two requests at the same time.
+            with self._lock:
+                results = predictor.predict(
+                    source=image, conf=self.confidence, verbose=False
+                )
         except Exception as exc:  # noqa: BLE001 - honest failure, no fabrication
+            logger.exception("YOLO inference failed")
             return unavailable_result(
                 ModelStatus.ERROR,
                 f"inference failed: {type(exc).__name__}: {exc}",
                 self.model_version,
             )
-        return self._map_results(results, predictor, image)
+        try:
+            return self._map_results(results, predictor, image)
+        except Exception as exc:  # noqa: BLE001 - never crash the request
+            logger.exception("YOLO result mapping failed")
+            return unavailable_result(
+                ModelStatus.ERROR,
+                f"result mapping failed: {type(exc).__name__}: {exc}",
+                self.model_version,
+            )
 
     def _map_results(
         self, results: Any, predictor: Any, image: Any

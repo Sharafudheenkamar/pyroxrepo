@@ -1,14 +1,17 @@
 # PyroX ML dependencies (Phase 4).
 #
-# NOT installed by default in .venv -- install explicitly only when you
-# are about to train or evaluate:
+# Runtime inference versions are pinned in
+# backend/requirements/requirements.txt (ultralytics, torchvision,
+# easyocr) because the classification API imports them. This file is
+# the training/evaluation dependency list and stays unpinned so a
+# maintainer can install a compatible CUDA build:
 #
-#     ..\.venv\Scripts\pip install -r ml\requirements.txt
+#     pip install -r ml\requirements.txt
 #
 # Project rules require documenting source, licence and size for any
-# large dependency before installing. Versions are deliberately
-# unpinned here; the exact versions of any installed environment are
-# recorded in ml/artifacts/<run>/run_metadata.json by train_yolo.py.
+# large dependency before installing. The exact versions of any
+# installed environment are recorded in
+# ml/artifacts/<run>/run_metadata.json by train_yolo.py.
 
 # --- Ultralytics YOLO11 framework -------------------------------------
 # source : PyPI "ultralytics" (https://github.com/ultralytics/ultralytics)

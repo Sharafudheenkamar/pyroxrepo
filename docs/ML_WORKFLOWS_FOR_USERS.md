@@ -117,12 +117,15 @@ responsibility, not a fifth end-user login role.
 5. If asked to help improve future models, provide accurate information
    and only submit a correction through an authorized review process.
 
-**Current integration note:** the backend has a separate
-`POST /api/v1/classifications/` photo-classification API. The current
-Flutter app has a waste-report form, but no dedicated classification
-screen was found, and report submission does not automatically call that
-separate endpoint. Do not expect every report submission to immediately
-show an AI classification in the app.
+**Current integration note:** the report form now sends the chosen photo
+to `POST /api/v1/classifications/` and shows the backend result on the
+form. When the decision is not unknown and the evidence is consistent or
+incomplete, the matching category is pre-selected (for example, a
+confident `1-PET` detection selects PET). Low-confidence, conflicting or
+unavailable results are shown as an explicit message, and the user can
+still choose the category manually. The analysis is a model prediction,
+not a laboratory identification, and a failed analysis never blocks the
+report.
 
 ### Collector
 
@@ -195,8 +198,11 @@ These are three connected but distinct steps.
 
 **Beginner explanation:** YOLO looks at an image and draws boxes around
 things it recognizes. Each box has a class name and a raw model confidence.
-It answers "what broad object appears here?", not "what polymer is it made
-of?"
+The shipped PyroX weights classify boxes into polymer groups
+(`1-PET` ... `7-OTHER`); an object-level-only detector would instead
+answer "what broad object appears here?" and would not justify a polymer
+claim. Either way, the box class is a model prediction, not a
+laboratory identification.
 
 **Inputs:** a validated photo. In training, the maintainer also needs
 human-drawn bounding boxes and a class label for every training object.
@@ -205,11 +211,28 @@ human-drawn bounding boxes and a class label for every training object.
 bounding-box coordinates. No detections is a valid outcome.
 
 **Important distinction:** a bottle-shaped object is not automatically
-PET. The currently documented converted TrashNet++ detector dataset has
-only two classes: `other_plastic_object` and `non_plastic_unknown`. It
-does not teach PET/HDPE/PP identification or bottle-versus-bag
-subcategories. Its dataset card also documents a geographic/device-domain
-gap from local phone images.
+PET. The checked-in converted TrashNet++ dataset has only two classes
+(`other_plastic_object` and `non_plastic_unknown`), but the weights
+shipped in `ml/artifacts/yolo11n_baseline/weights/best.pt` are a
+different, seven-class polymer detector (`1-PET` ... `7-OTHER`). The
+backend normalizes those numbered labels to resin codes, and the report
+form uses them to suggest a category. The weights cannot be reproduced
+from the two-class dataset as-is, and `run_metadata.json` still
+describes the earlier two-class run; see
+`ml/artifacts/yolo11n_baseline/ARTIFACT_NOTES.md`.
+
+**Where the backend loads it:** the deployed serving weights live in
+`backend/ml/artefacts/models/best.pt`. `YOLO_WEIGHTS_PATH` is resolved
+against the backend root (`BASE_DIR`), not the shell's current directory,
+so the default works from `runserver`, a service process or a test run.
+`last.pt` is a fallback used only when `best.pt` is missing. Run the
+diagnostic after replacing weights or dependencies:
+
+``` powershell
+cd backend
+python manage.py check_yolo
+python manage.py check_yolo --image path\to\photo.jpg --json
+```
 
 **What the user does:** the citizen supplies a clear, permitted photo.
 The reviewer checks low-confidence or unsuitable results. A data
@@ -220,11 +243,17 @@ checks the dataset and model release.
 objects can change results. Raw confidence is not a guarantee of
 correctness.
 
-**Current environment snapshot (2026-11-25):** project history records a
-completed YOLO baseline training run on the two-class dataset. In the
-current local Python environment, the adapter reports
-`not_configured` because Ultralytics is not installed there. The saved
-checkpoint, training record and runtime dependency are separate things.
+**Current environment snapshot (2026-11-30):** the local backend reports
+YOLO `ready` with the deployed seven-class polymer weights
+(`best.pt@42425d04ea02` from `backend/ml/artefacts/models/best.pt`); real
+HTTP inference on a restarted backend returned `5-PP` at `0.656403`.
+Ultralytics, torchvision and EasyOCR are installed in the local Python
+environment and pinned in `backend/requirements/requirements.txt`. OCR
+is optional and independent: `OCR_ENABLED=false` or a missing easyocr
+package reports OCR `not_configured` while detection continues. The
+saved checkpoint, training record and runtime dependency are separate
+things: the metadata file is stale, so trust the live model-status
+endpoint and the actual weights hash, not `run_metadata.json`.
 
 ### 4.2 OCR (reading visible text)
 
@@ -690,9 +719,10 @@ nearest-neighbour baseline.
 ## 11. What the current application does—and does not—do
 
 - The mobile app supports waste reporting and collection workflows. The
-  backend also exposes a separate classification endpoint, but the
-  inspected Flutter source does not wire report submission to that
-  endpoint or present a dedicated classification screen.
+  report form now calls `POST /api/v1/classifications/` after a photo is
+  taken or selected, shows the detector/OCR evidence and pre-selects the
+  matching category only when the backend decision is not unknown.
+  Failures are shown with a retry action and never block manual reporting.
 - YOLO, OCR, RF, XGBoost and TFT readiness depends on installed packages,
   settings, input quality and model artifacts. Check the running API,
   not this document, for live status.

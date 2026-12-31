@@ -1,9 +1,8 @@
 """Phase 5: classification API -- job -> evidence -> decision persisted.
 
-Adapters are patched at the service seam (``services.YoloDetector`` /
-``services.EasyOcrAdapter``) so runs are deterministic; one test also
-verifies the real default adapters (unconfigured weights, no easyocr)
-produce an honest unavailable result.
+Adapters are injected at the service seam (``services.get_default_detector``
+/ ``services.get_default_ocr_adapter``) so runs are deterministic; other
+tests verify the real default adapters and the honest unavailable states.
 """
 from __future__ import annotations
 
@@ -39,6 +38,14 @@ def fake_detector():
     detector = mock.Mock()
     detector.predict.return_value = result
     return detector
+
+
+def fake_ocr_status(status, detail=None):
+    """OCR stand-in that reports an explicit availability state."""
+    result = OcrResult(status=status, detail=detail)
+    adapter = mock.Mock()
+    adapter.read.return_value = result
+    return adapter
 
 
 def fake_ocr(lines=(("PET bottle", 0.87),)):
@@ -146,7 +153,8 @@ class ClassificationApiTests(MediaIsolatedTestCase):
         self.auth(user)
         with (
             override_settings(
-                YOLO_WEIGHTS_PATH="/nonexistent/pyrox/best.pt"
+                YOLO_WEIGHTS_PATH="/nonexistent/pyrox/best.pt",
+                YOLO_FALLBACK_WEIGHTS_PATH="/nonexistent/pyrox/last.pt",
             ),
             mock.patch(
                 "ai.ocr_adapter._easyocr_available", return_value=False
@@ -165,16 +173,104 @@ class ClassificationApiTests(MediaIsolatedTestCase):
         self.assertEqual(decision["provenance"]["yolo"], "none")
 
     # --- full pipeline with injected evidence -------------------------
+    def test_detection_available_and_ocr_reported_separately(self):
+        """A ready YOLO model must not be hidden by unavailable OCR."""
+        user = self.make_user("cls_det@example.com")
+        self.auth(user)
+        result = DetectionResult(
+            status=ModelStatus.READY,
+            detections=(
+                Detection(
+                    class_id=0,
+                    label="1-PET",
+                    confidence=0.91,
+                    bbox_xyxy=(10.0, 10.0, 100.0, 200.0),
+                ),
+            ),
+            model_version="best.pt@deadbeef",
+        )
+        detector = mock.Mock()
+        detector.predict.return_value = result
+        detector.model_name = "best.pt"
+        with (
+            mock.patch(
+                "apps.classification.services.get_default_detector",
+                return_value=detector,
+            ),
+            mock.patch(
+                "apps.classification.services.get_default_ocr_adapter",
+                return_value=fake_ocr_status(
+                    ModelStatus.NOT_CONFIGURED,
+                    "easyocr is not installed; OCR evidence is unavailable",
+                ),
+            ),
+        ):
+            response = self.post_classify()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.json()
+
+        self.assertTrue(data["detection_available"])
+        self.assertFalse(data["ocr_available"])
+        self.assertEqual(data["detection_model"], "best.pt")
+        self.assertAlmostEqual(data["detection_confidence"], 0.91)
+        self.assertIsNone(data["yolo_detail"])
+        self.assertIn("easyocr", data["ocr_detail"])
+        self.assertEqual(data["predicted_category"], "PET")
+        self.assertEqual(data["yolo_status"], "ready")
+        self.assertEqual(data["ocr_status"], "not_configured")
+        self.assertEqual(data["yolo_detections"][0]["label"], "1-PET")
+        self.assertAlmostEqual(data["decision"]["yolo_confidence"], 0.91)
+        # OCR absence is never negative evidence: the YOLO result stands.
+        self.assertFalse(data["is_unknown"])
+        self.assertIn("visual-only", data["decision"]["detail"])
+
+    def test_yolo_load_failure_reports_detail_and_manual_intake(self):
+        user = self.make_user("cls_load@example.com")
+        self.auth(user)
+        result = DetectionResult(
+            status=ModelStatus.ERROR,
+            model_version="best.pt@deadbeef",
+            detail="model load failed: OSError: corrupt weights",
+        )
+        detector = mock.Mock()
+        detector.predict.return_value = result
+        detector.model_name = "best.pt"
+        with (
+            mock.patch(
+                "apps.classification.services.get_default_detector",
+                return_value=detector,
+            ),
+            mock.patch(
+                "apps.classification.services.get_default_ocr_adapter",
+                return_value=fake_ocr_status(ModelStatus.NOT_CONFIGURED),
+            ),
+        ):
+            response = self.post_classify()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.json()
+
+        self.assertFalse(data["detection_available"])
+        self.assertEqual(data["detection_model"], "best.pt")
+        self.assertIsNone(data["detection_confidence"])
+        self.assertIn("corrupt weights", data["yolo_detail"])
+        self.assertEqual(data["yolo_status"], "error")
+        self.assertEqual(data["predicted_category"], "unknown")
+        decision = data["decision"]
+        self.assertEqual(decision["evidence_status"], "incomplete")
+        self.assertTrue(decision["is_unknown"])
+        self.assertTrue(decision["unknown_reason"].startswith("models_unavailable"))
+        self.assertEqual(decision["recommendation"], "manual_intake")
+
     def test_consistent_evidence_is_persisted(self):
         user = self.make_user("cls4@example.com")
         self.auth(user)
         with (
             mock.patch(
-                "apps.classification.services.YoloDetector",
+                "apps.classification.services.get_default_detector",
                 return_value=fake_detector(),
             ),
             mock.patch(
-                "apps.classification.services.EasyOcrAdapter",
+                "apps.classification.services.get_default_ocr_adapter",
                 return_value=fake_ocr(),
             ),
         ):
@@ -184,6 +280,10 @@ class ClassificationApiTests(MediaIsolatedTestCase):
 
         self.assertEqual(data["yolo_status"], "ready")
         self.assertEqual(data["ocr_status"], "ready")
+        self.assertTrue(data["detection_available"])
+        self.assertTrue(data["ocr_available"])
+        self.assertEqual(data["detection_model"], "best.pt")
+        self.assertAlmostEqual(data["detection_confidence"], 0.92)
         self.assertEqual(data["predicted_category"], "plastic_bottle")
         self.assertEqual(data["evidence_status"], "consistent")
         self.assertFalse(data["is_unknown"])
@@ -221,11 +321,11 @@ class ClassificationApiTests(MediaIsolatedTestCase):
         self.auth(user)
         with (
             mock.patch(
-                "apps.classification.services.YoloDetector",
+                "apps.classification.services.get_default_detector",
                 return_value=fake_detector(),
             ),
             mock.patch(
-                "apps.classification.services.EasyOcrAdapter",
+                "apps.classification.services.get_default_ocr_adapter",
                 return_value=fake_ocr(),
             ),
         ):
@@ -243,11 +343,11 @@ class ClassificationApiTests(MediaIsolatedTestCase):
         self.auth(user)
         with (
             mock.patch(
-                "apps.classification.services.YoloDetector",
+                "apps.classification.services.get_default_detector",
                 return_value=fake_detector(),
             ),
             mock.patch(
-                "apps.classification.services.EasyOcrAdapter",
+                "apps.classification.services.get_default_ocr_adapter",
                 return_value=fake_ocr(),
             ),
         ):
@@ -269,11 +369,11 @@ class ClassificationDetailPermissionTests(MediaIsolatedTestCase):
         user = self.make_user(email)
         with (
             mock.patch(
-                "apps.classification.services.YoloDetector",
+                "apps.classification.services.get_default_detector",
                 return_value=fake_detector(),
             ),
             mock.patch(
-                "apps.classification.services.EasyOcrAdapter",
+                "apps.classification.services.get_default_ocr_adapter",
                 return_value=fake_ocr(),
             ),
         ):

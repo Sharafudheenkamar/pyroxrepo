@@ -320,11 +320,16 @@ class PredictionsApiTests(APITestCase):
             set(models),
             {
                 "yolo_detection",
+                "ocr_text",
                 "rf_recyclability",
                 "xgb_fuel",
                 "tft_forecast",
             },
         )
+        # YOLO reports its real weights name/version (never invented).
+        self.assertIn("model_name", models["yolo_detection"])
+        self.assertIn("model_version", models["yolo_detection"])
+        self.assertTrue(models["ocr_text"]["optional"])
         self.assertEqual(models["xgb_fuel"]["status"], "not_trained")
         self.assertEqual(models["tft_forecast"]["status"], "not_trained")
         # Statuses must be real adapter states, never invented values.

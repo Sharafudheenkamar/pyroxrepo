@@ -17,7 +17,7 @@ from ai import (
     OcrObservation,
     OcrResult,
 )
-from ai.decision import HEURISTIC_SCORE_LABEL
+from ai.decision import HEURISTIC_SCORE_LABEL, normalize_polymer_label
 from ai.preprocess import MAX_SIDE, MIN_SIDE, preprocess_for_ocr, resize_for_ocr
 from ai.resin_codes import find_resin_matches, normalize_declared_resin
 
@@ -165,6 +165,83 @@ class PreprocessTests(unittest.TestCase):
 
         out = crop_region(image, (80.0, 80.0, 90.0, 90.0))
         self.assertEqual(out.size, image.size)
+
+
+class PolymerLabelTests(unittest.TestCase):
+    """The shipped YOLO weights expose numbered polymer classes."""
+
+    def test_numbered_labels_normalize_to_resin_codes(self):
+        for label, code in [
+            ("1-PET", "PET"),
+            ("2-HDPE", "HDPE"),
+            ("3-PVC", "PVC"),
+            ("4-LDPE", "LDPE"),
+            ("5-PP", "PP"),
+            ("6-PS", "PS"),
+            ("7-OTHER", "OTHER"),
+            ("other_plastic_object", "OTHER"),
+        ]:
+            self.assertEqual(normalize_polymer_label(label), code, label)
+
+    def test_object_and_non_plastic_labels_are_not_polymers(self):
+        for label in ("plastic_bottle", "plastic_bag_film", "non_plastic_unknown"):
+            self.assertIsNone(normalize_polymer_label(label), label)
+
+    def test_numbered_polymer_prediction_is_usable(self):
+        decision = service(threshold=0.5).decide(
+            yolo=yolo_of(detection(label="1-PET", class_id=0, conf=0.8)),
+            ocr=ocr_of(),
+        )
+        self.assertEqual(decision.yolo_class, "1-PET")
+        self.assertEqual(decision.visual_polymer_code, "PET")
+        self.assertEqual(decision.predicted_category, "PET")
+        self.assertEqual(decision.evidence_status, "incomplete")
+        self.assertFalse(decision.is_unknown)
+
+    def test_class_five_is_ps_not_non_plastic(self):
+        """Class id 5 is 6-PS in the shipped map, never "non-plastic"."""
+        decision = service(threshold=0.5).decide(
+            yolo=yolo_of(detection(label="6-PS", class_id=5, conf=0.8)),
+            ocr=ocr_of(),
+        )
+        self.assertEqual(decision.predicted_category, "PS")
+        self.assertFalse(decision.is_unknown)
+
+    def test_numbered_polymer_with_agreeing_ocr_is_consistent(self):
+        decision = service().decide(
+            yolo=yolo_of(detection(label="5-PP", class_id=4, conf=0.9)),
+            ocr=ocr_of(("PP", 0.8)),
+        )
+        self.assertEqual(decision.predicted_category, "PP")
+        self.assertEqual(decision.evidence_status, "consistent")
+        self.assertFalse(decision.is_unknown)
+
+    def test_visual_other_uses_readable_resin_code(self):
+        decision = service().decide(
+            yolo=yolo_of(detection(label="7-OTHER", class_id=6, conf=0.8)),
+            ocr=ocr_of(("PET", 0.9)),
+        )
+        self.assertEqual(decision.predicted_category, "PET")
+        self.assertEqual(decision.evidence_status, "consistent")
+        self.assertFalse(decision.is_unknown)
+
+    def test_visual_polymer_vs_ocr_conflict(self):
+        decision = service().decide(
+            yolo=yolo_of(detection(label="1-PET", class_id=0, conf=0.9)),
+            ocr=ocr_of(("PP", 0.9)),
+        )
+        self.assertEqual(decision.evidence_status, "conflicting")
+        self.assertTrue(decision.is_unknown)
+        self.assertIn("visual PET vs OCR PP", decision.detail)
+
+    def test_visual_polymer_vs_declared_conflict(self):
+        decision = service().decide(
+            yolo=yolo_of(detection(label="1-PET", class_id=0, conf=0.9)),
+            ocr=ocr_of(),
+            declared_resin="HDPE",
+        )
+        self.assertEqual(decision.evidence_status, "conflicting")
+        self.assertIn("visual PET vs declared HDPE", decision.detail)
 
 
 class DecisionConsistentTests(unittest.TestCase):

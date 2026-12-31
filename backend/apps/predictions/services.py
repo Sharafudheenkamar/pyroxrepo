@@ -279,11 +279,18 @@ def model_status() -> dict[str, Any]:
     """GET /system/model-status/ -- readiness of every model."""
     from ai import rf_adapter as rf
     from ai import xgb_adapter
-    from ai.yolo_adapter import YoloDetector
+    from apps.classification.services import (
+        get_default_detector,
+        get_default_ocr_adapter,
+    )
 
-    detector = YoloDetector()
+    # Shared cached detector: the same Ultralytics model instance used by
+    # the classification pipeline (never a second copy).
+    detector = get_default_detector()
     yolo_payload = str(detector.status)
     yolo_detail = detector.status_detail()
+    ocr = get_default_ocr_adapter()
+    ocr_detail = ocr.status_detail()
 
     rf_status = rf.get_adapter().status()
     xgb_status = xgb_adapter.get_adapter().status()
@@ -295,7 +302,17 @@ def model_status() -> dict[str, Any]:
                 "id": "yolo_detection",
                 "status": yolo_payload,
                 "detail": yolo_detail,
+                "model_version": detector.model_version,
+                "model_name": detector.model_name,
                 "adapter": "ai.yolo_adapter.YoloDetector",
+            },
+            {
+                "id": "ocr_text",
+                "status": str(ocr.status),
+                "detail": ocr_detail,
+                "model_version": ocr.model_version,
+                "optional": True,
+                "adapter": "ai.ocr_adapter.EasyOcrAdapter",
             },
             {
                 "id": "rf_recyclability",

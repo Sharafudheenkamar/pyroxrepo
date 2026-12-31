@@ -5,6 +5,7 @@ import 'package:http_parser/http_parser.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/media/media_picker.dart';
+import 'classification_models.dart';
 import 'report_models.dart';
 
 /// Waste-reporting use-cases against the real backend. Errors are
@@ -62,6 +63,39 @@ class ReportsRepository {
         data: {'status': status},
       );
       return WasteReport.fromJson(
+        Map<String, dynamic>.from(response.data as Map),
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  /// `POST /classifications/` -- run the backend YOLO + OCR pipeline on
+  /// one photo and return its persisted evidence/decision.
+  ///
+  /// This does not create a waste report; the report form uses the
+  /// result only to suggest a category. The backend is the single source
+  /// of model output (the app never fabricates a polymer).
+  Future<ClassificationResult> classifyImage(
+    PickedMedia image, {
+    String? declaredResin,
+  }) async {
+    final fields = <String, dynamic>{
+      'image': MultipartFile.fromBytes(
+        image.bytes,
+        filename: image.fileName,
+        contentType: MediaType.parse(image.mimeType),
+      ),
+    };
+    if (declaredResin != null && declaredResin.isNotEmpty) {
+      fields['declared_resin'] = declaredResin;
+    }
+    try {
+      final response = await _client.post(
+        '/classifications/',
+        data: FormData.fromMap(fields),
+      );
+      return ClassificationResult.fromJson(
         Map<String, dynamic>.from(response.data as Map),
       );
     } on DioException catch (e) {

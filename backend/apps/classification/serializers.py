@@ -15,6 +15,14 @@ class ClassificationJobSerializer(serializers.ModelSerializer):
     has_image = serializers.SerializerMethodField()
     corrected_category = serializers.SerializerMethodField()
     correction_count = serializers.SerializerMethodField()
+    # Derived from the persisted decision JSON (no schema change). Old
+    # rows without the adapter keys fall back to the status columns.
+    detection_available = serializers.SerializerMethodField()
+    ocr_available = serializers.SerializerMethodField()
+    detection_model = serializers.SerializerMethodField()
+    detection_confidence = serializers.SerializerMethodField()
+    yolo_detail = serializers.SerializerMethodField()
+    ocr_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = ClassificationJob
@@ -24,6 +32,12 @@ class ClassificationJobSerializer(serializers.ModelSerializer):
             "has_image",
             "yolo_status",
             "ocr_status",
+            "detection_available",
+            "detection_model",
+            "detection_confidence",
+            "yolo_detail",
+            "ocr_available",
+            "ocr_detail",
             "yolo_detections",
             "ocr_observations",
             "ocr_preprocessing",
@@ -45,6 +59,55 @@ class ClassificationJobSerializer(serializers.ModelSerializer):
 
     def get_has_image(self, obj: ClassificationJob) -> bool:
         return bool(obj.storage_key)
+
+    def _decision(self, obj: ClassificationJob) -> dict:
+        return obj.decision if isinstance(obj.decision, dict) else {}
+
+    def get_detection_available(self, obj: ClassificationJob) -> bool:
+        decision = self._decision(obj)
+        if "detection_available" in decision:
+            return bool(decision["detection_available"])
+        return obj.yolo_status == "ready"
+
+    def get_ocr_available(self, obj: ClassificationJob) -> bool:
+        decision = self._decision(obj)
+        if "ocr_available" in decision:
+            return bool(decision["ocr_available"])
+        return obj.ocr_status == "ready"
+
+    def get_detection_model(self, obj: ClassificationJob) -> str | None:
+        """Weights file name, e.g. ``best.pt`` (never a full path)."""
+        decision = self._decision(obj)
+        name = decision.get("yolo_model_name")
+        if name:
+            return str(name)
+        version = decision.get("yolo_model") or obj.model_version or ""
+        if version.startswith("yolo="):
+            version = version[len("yolo="):]
+        return version.split("@", 1)[0] or None
+
+    def get_detection_confidence(self, obj: ClassificationJob) -> float | None:
+        """Confidence of the top persisted detection (raw model score)."""
+        decision = self._decision(obj)
+        value = decision.get("yolo_confidence")
+        if value is None:
+            detections = obj.yolo_detections or []
+            if detections and isinstance(detections[0], dict):
+                value = detections[0].get("confidence")
+        if value is None:
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):  # pragma: no cover - corrupt row
+            return None
+
+    def get_yolo_detail(self, obj: ClassificationJob) -> str | None:
+        detail = self._decision(obj).get("yolo_detail")
+        return str(detail) if detail else None
+
+    def get_ocr_detail(self, obj: ClassificationJob) -> str | None:
+        detail = self._decision(obj).get("ocr_detail")
+        return str(detail) if detail else None
 
     def get_corrected_category(self, obj: ClassificationJob) -> str | None:
         """Latest human correction (derived; job itself unchanged)."""

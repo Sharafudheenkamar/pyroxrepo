@@ -6,6 +6,7 @@ import '../../core/api/api_exception.dart';
 import '../../core/location/location_picker_dialog.dart';
 import '../../core/location/location_service.dart';
 import '../../core/media/media_picker.dart';
+import 'classification_models.dart';
 import 'report_models.dart';
 import 'reports_controller.dart';
 import 'reports_repository.dart';
@@ -38,6 +39,15 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
   PickedMedia? _image;
   String? _photoError;
 
+  /// Backend photo analysis for the current image (null = none yet).
+  ClassificationResult? _classification;
+  bool _classifying = false;
+  String? _classificationError;
+
+  /// Category id that was pre-filled from the photo analysis (so a
+  /// manual choice is never silently overwritten or cleared).
+  int? _autoSelectedCategoryId;
+
   bool _locationConsent = false;
   LocationCapture? _capture;
   bool _locating = false;
@@ -58,9 +68,120 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
   ) async {
     final media = await action(ref.read(mediaPickerProvider));
     if (media == null) return; // user cancelled
+    final previousAuto = _autoSelectedCategoryId;
     setState(() {
       _image = media;
       _photoError = null;
+      _classification = null;
+      _classifying = false;
+      _classificationError = null;
+      _autoSelectedCategoryId = null;
+      if (previousAuto != null && _category?.id == previousAuto) {
+        _category = null;
+      }
+    });
+    await _classifyImage(media);
+  }
+
+  /// Run the backend YOLO + OCR pipeline for [media].
+  ///
+  /// A failure never blocks the report: the photo and manual category
+  /// remain usable, and the error is shown with a retry action.
+  Future<void> _classifyImage(PickedMedia media) async {
+    setState(() {
+      _classifying = true;
+      _classificationError = null;
+    });
+    try {
+      final result = await ref
+          .read(reportsRepositoryProvider)
+          .classifyImage(media);
+      if (!mounted || !identical(_image, media)) return;
+      setState(() {
+        _classification = result;
+        _classifying = false;
+      });
+      await _applyCategorySuggestion(result);
+    } on ApiException catch (e) {
+      if (!mounted || !identical(_image, media)) return;
+      setState(() {
+        _classifying = false;
+        _classificationError = _friendlyMessage(e);
+      });
+    } on Exception {
+      if (!mounted || !identical(_image, media)) return;
+      setState(() {
+        _classifying = false;
+        _classificationError = 'Could not analyse the photo. Please try again.';
+      });
+    }
+  }
+
+  /// Pre-fill the category only when the backend result is confident
+  /// enough. Low-confidence/conflicting results are shown as a
+  /// suggestion the user must explicitly accept.
+  Future<void> _applyCategorySuggestion(
+    ClassificationResult result, {
+    bool force = false,
+  }) async {
+    if (!force && !result.canAutoSelect) return;
+    final code = result.bestPolymerCode;
+    if (code == null) return;
+    try {
+      final categories = await ref.read(categoriesProvider.future);
+      if (!mounted || _classification != result) return;
+      // Never overwrite a category the user picked while the analysis
+      // was still running.
+      if (!force && _category != null) return;
+      final category = _categoryForPolymer(categories, code);
+      if (category == null) return;
+      setState(() {
+        _category = category;
+        _autoSelectedCategoryId = force ? null : category.id;
+      });
+    } on Exception {
+      // Categories unavailable: keep the analysis visible and let the
+      // user pick a category manually.
+    }
+  }
+
+  /// Map a resin code to the seeded WasteCategory slug.
+  static WasteCategory? _categoryForPolymer(
+    List<WasteCategory> categories,
+    String code,
+  ) {
+    final slug = switch (code) {
+      'PET' => 'pet',
+      'HDPE' => 'hdpe',
+      'PVC' => 'pvc',
+      'LDPE' => 'ldpe',
+      'LLDPE' => 'lldpe',
+      'PP' => 'pp',
+      'PS' => 'ps',
+      'OTHER' => 'other',
+      _ => null,
+    };
+    if (slug == null) return null;
+    for (final category in categories) {
+      if (category.slug == slug) return category;
+    }
+    for (final category in categories) {
+      if (category.name.toUpperCase() == code) return category;
+    }
+    return null;
+  }
+
+  void _removePhoto() {
+    final auto = _autoSelectedCategoryId;
+    setState(() {
+      _image = null;
+      _classification = null;
+      _classificationError = null;
+      _classifying = false;
+      _autoSelectedCategoryId = null;
+      if (auto != null && _category?.id == auto) {
+        _category = null;
+      }
     });
   }
 
@@ -189,6 +310,10 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildPhotoSection(context),
+                    if (_image != null) ...[
+                      const SizedBox(height: 12),
+                      _buildClassificationSection(context),
+                    ],
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _descriptionController,
@@ -215,6 +340,7 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             initialValue: _condition,
                             decoration: const InputDecoration(
                               labelText: 'Condition',
@@ -235,6 +361,7 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             initialValue: _contamination,
                             decoration: const InputDecoration(
                               labelText: 'Contamination',
@@ -295,6 +422,265 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
     );
   }
 
+  Widget _buildClassificationSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    if (_classifying) {
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Identifying the plastic type…',
+                  key: const Key('classificationLoading'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final error = _classificationError;
+    if (error != null) {
+      return Card(
+        margin: EdgeInsets.zero,
+        color: scheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Photo analysis unavailable',
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                error,
+                key: const Key('classificationError'),
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('retryClassification'),
+                onPressed: _image == null
+                    ? null
+                    : () => _classifyImage(_image!),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final result = _classification;
+    if (result == null) return const SizedBox.shrink();
+
+    final best = result.bestPolymerCode;
+    final detections = result.polymerDetections;
+    final confidence = best == null ? null : result.confidencePercent;
+    final autoSelected =
+        _autoSelectedCategoryId != null &&
+        _category?.id == _autoSelectedCategoryId;
+    final showUseSuggestion = best != null && !result.canAutoSelect;
+    final modelName = result.detectionModel ?? result.modelVersion;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      key: const Key('classificationResult'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.auto_awesome, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Photo analysis',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                if (confidence != null)
+                  Chip(
+                    label: Text('$confidence%'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (!result.detectionAvailable) ...[
+              Text(
+                'The plastic detector is not available on the server. '
+                'Choose the category yourself.',
+                key: const Key('classificationUnavailable'),
+                style: theme.textTheme.bodySmall,
+              ),
+              if (result.yoloDetail != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  result.yoloDetail!,
+                  key: const Key('classificationYoloDetail'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+            ] else ...[
+              Row(
+                children: [
+                  Icon(
+                    Icons.check_circle_outline,
+                    size: 16,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      modelName == null
+                          ? 'AI plastic detection available'
+                          : 'AI plastic detection available · $modelName',
+                      key: const Key('classificationDetectorReady'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (!result.ocrAvailable) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Text recognition (OCR) is unavailable. Plastic detection '
+                  'still works; printed resin codes are not read.',
+                  key: const Key('classificationOcrUnavailable'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                best == null
+                    ? (result.detections.isEmpty
+                          ? 'No plastic object detected'
+                          : 'No supported plastic category')
+                    : result.polymerDisplayName,
+                key: const Key('classificationPolymer'),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: scheme.primary,
+                ),
+              ),
+              if (detections.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: detections
+                      .take(3)
+                      .map(
+                        (detection) => Chip(
+                          label: Text(
+                            '${detection.polymerCode ?? detection.label} '
+                            '${(detection.confidence * 100).round()}%',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+              if (result.ocrResinCode != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Printed resin code read by OCR: ${result.ocrResinCode}',
+                  key: const Key('classificationOcrCode'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(result.evidenceLabel, style: theme.textTheme.bodySmall),
+              if (result.isUnknown) ...[
+                const SizedBox(height: 6),
+                Text(
+                  result.unknownReason == 'low_confidence'
+                      ? 'Low confidence — the model is not sure enough to '
+                            'choose a category for you.'
+                      : 'The model could not confirm a plastic type. '
+                            'Please choose the category yourself.',
+                  key: const Key('classificationUnknown'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+              if (autoSelected) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Category auto-selected from this photo. You can change it.',
+                  key: const Key('classificationAutoSelected'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.primary,
+                  ),
+                ),
+              ] else if (showUseSuggestion) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('useClassificationSuggestion'),
+                  onPressed: () =>
+                      _applyCategorySuggestion(result, force: true),
+                  icon: const Icon(Icons.check),
+                  label: Text(
+                    'Use suggested category: ${result.polymerDisplayName}',
+                  ),
+                ),
+              ],
+              if (result.needsHumanReview) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Flagged for human review.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ],
+            const SizedBox(height: 8),
+            Text(
+              'AI result is a model prediction, not a laboratory '
+              'identification. Confirm it before submitting.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            if (modelName != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Detector model: $modelName',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPhotoSection(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final image = _image;
@@ -321,14 +707,19 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Text(
-                image.fileName,
-                style: Theme.of(context).textTheme.bodySmall,
-                overflow: TextOverflow.ellipsis,
+              // Camera captures get long UUID filenames; the name must
+              // shrink instead of pushing "Remove photo" off-screen.
+              Expanded(
+                child: Text(
+                  image.fileName,
+                  maxLines: 1,
+                  style: Theme.of(context).textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
               TextButton(
-                onPressed: () => setState(() => _image = null),
+                key: const Key('removeReportPhoto'),
+                onPressed: _removePhoto,
                 child: const Text('Remove photo'),
               ),
             ],
@@ -368,6 +759,9 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
   }
 
   Widget _buildCategoryField(AsyncValue<List<WasteCategory>> categories) {
+    final autoSelected =
+        _autoSelectedCategoryId != null &&
+        _category?.id == _autoSelectedCategoryId;
     return categories.when(
       loading: () => const LinearProgressIndicator(),
       error: (error, _) => DropdownButtonFormField<WasteCategory>(
@@ -379,15 +773,27 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
         onChanged: null,
       ),
       data: (rows) => DropdownButtonFormField<WasteCategory>(
+        // The FormField keeps its own value; recreate it when the
+        // auto-selected category changes so the visible selection
+        // follows the photo analysis.
+        key: ValueKey('reportCategory-${_category?.id ?? 0}'),
+        isExpanded: true,
         initialValue: _category,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Category (optional)',
-          border: OutlineInputBorder(),
+          helperText: autoSelected
+              ? 'Auto-selected from the photo. Change it if needed.'
+              : 'The photo analysis suggests a category when evidence '
+                    'supports it.',
+          border: const OutlineInputBorder(),
         ),
         items: rows
             .map((c) => DropdownMenuItem(value: c, child: Text(c.name)))
             .toList(),
-        onChanged: (value) => setState(() => _category = value),
+        onChanged: (value) => setState(() {
+          _category = value;
+          _autoSelectedCategoryId = null;
+        }),
       ),
     );
   }
@@ -424,6 +830,7 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
             SizedBox(
               width: 110,
               child: DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: _weightUnit,
                 decoration: const InputDecoration(
                   labelText: 'Unit',
@@ -439,6 +846,7 @@ class _ReportFormScreenState extends ConsumerState<ReportFormScreen> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
+          isExpanded: true,
           initialValue: _weightSource,
           decoration: const InputDecoration(
             labelText: 'Weight source',
